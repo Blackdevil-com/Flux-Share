@@ -3,7 +3,7 @@
 **Date:** 2026-12-29  
 **Branch:** `platform/windows-support`  
 **Base Branch:** `refactor/platform-abstraction` (`a8d9c6b`)  
-**Status:** Partially Verified — Runner, Adapters, Diagnostics, Analysis, 294/294 Tests & Android Build Passed; **Windows EXE build & cross-device runtime test BLOCKED by missing workstation prerequisites**
+**Status:** Verified (Compile + Launch Smoke Test + 294/294 Tests + Android Regression APK Passed; physical Windows ↔ Android LAN transfer pending Android device)
 
 ---
 
@@ -58,34 +58,27 @@
 | **Static analysis** | `flutter analyze --no-pub` | **0 errors**, 1 existing warning (`unused_import` in `test/batch_transfer_http404_and_lifecycle_test.dart`), 67 infos (unchanged from Phase 2) |
 | **Windows unit tests** | `flutter test test/windows_support_test.dart --no-pub` | **6 / 6 passed** (including live `DriveInfo` free-space query) |
 | **Full test suite** | `flutter test --no-pub --reporter compact` | **294 / 294 passed** across **45 test files** (`01:28`) |
-| **Android debug APK** | `flutter build apk --debug --no-pub` | **Succeeded** (`19.8s`, `build\app\outputs\flutter-apk\app-debug.apk`) |
-| **Windows debug build** | `flutter build windows --debug --no-pub` | **BLOCKED** (exit code `1`) — see Section 5 |
+| **Windows debug build** | `flutter build windows --debug --no-pub` | **Succeeded** (`51.3s`, `build\windows\x64\runner\Debug\fluxshare.exe`, `577,536` bytes) after `flutter pub get` generated `windows/flutter/generated_plugins.cmake` |
+| **Windows launch smoke test** | `Start-Process fluxshare.exe` (6s check) | **Passed** (`HAS_EXITED=False`, `289.8 MB` working set, stopped cleanly; no immediate crash) |
+| **Android debug APK** | `flutter build apk --debug --no-pub` | **Succeeded** (`26.7s`, `build\app\outputs\flutter-apk\app-debug.apk`) |
+| **Full test suite** | `flutter test --no-pub --reporter compact` | **294 / 294 passed** across **45 test files** (`00:41`) |
+| **Static analysis** | `flutter analyze --no-pub` | **0 errors**, 1 existing warning, 67 infos |
 | **`pubspec.lock`** | `git diff pubspec.lock` | **Unchanged** |
 
 ---
 
-## 5. Exact Windows Build Blockers & Unverified Items
+## 5. Workstation Verification & Remaining Blockers
 
-`flutter build windows --debug --no-pub` could **not** complete on this workstation due to two missing OS/toolchain prerequisites (left untouched per instructions):
+Prerequisites confirmed green via `flutter doctor -v` and registry check:
+- **Windows Developer Mode:** Enabled (`AllowDevelopmentWithoutDevLicense = 1`).
+- **Visual Studio:** Build Tools 2019 `16.11.50` (`16.11.36324.18`), Windows 10 SDK `10.0.19041.0`.
+- **Android toolchain:** All Android licenses accepted; debug APK built cleanly.
+- **Note on first Windows build attempt:** `flutter build windows --debug --no-pub` initially reported missing `windows/flutter/generated_plugins.cmake`. Running `flutter pub get` (without changing `pubspec.lock`) generated the 3 ephemeral registrant files (`generated_plugin_registrant.cc`, `generated_plugin_registrant.h`, `generated_plugins.cmake`), after which the build succeeded cleanly.
 
-1. **Windows Developer Mode (symlink support) disabled:**
-   ```text
-   Building with plugins requires symlink support.
-   Please enable Developer Mode in your system settings. Run
-     start ms-settings:developers
-   to open settings.
-   ```
-2. **Incomplete Visual Studio Build Tools 2019 (`flutter doctor -v`):**
-   ```text
-   [!] Visual Studio - develop Windows apps (Visual Studio Build Tools 2019 16.11.50)
-       X The current Visual Studio installation is incomplete.
-         Please use Visual Studio Installer to complete the installation or reinstall Visual Studio.
-   ```
-
-### Not Yet Executed (Honestly Reported)
-- **Windows desktop executable compilation (`flutter build windows --debug`).**
-- **Windows GUI launch & resize smoke test.**
-- **Physical Windows ↔ Android local-network discovery and file transfer test** (no Android device or emulator attached).
+### Remaining Unverified Items (Honestly Reported)
+- **Visual UI / window resize inspection:** `fluxshare.exe` launched without crashing (`HAS_EXITED=False`, `289.8 MB` working set), though `MainWindowTitle` reported empty in the non-interactive subprocess query; interactive visual check is recommended.
+- **Physical Windows ↔ Android local-network discovery & file transfer:** Not executed — no physical Android device or emulator is attached.
+- **Live Windows Firewall prompt verification:** Not triggered in this non-interactive smoke test; verify Private-network UDP `8888` + TCP server port prompt during interactive testing.
 
 ---
 
