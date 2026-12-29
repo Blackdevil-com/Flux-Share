@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import '../protocol/protocol_constants.dart';
 
 /// Client service managing the WebSocket control connection to the coordinator or swarm.
 class WebSocketService {
@@ -68,7 +69,11 @@ class WebSocketService {
   void send(Map<String, dynamic> message) {
     if (_channel != null) {
       try {
-        _channel!.sink.add(jsonEncode(message));
+        final envelope = <String, dynamic>{
+          'protocolVersion': kProtocolVersion,
+          ...message,
+        };
+        _channel!.sink.add(jsonEncode(envelope));
       } catch (_) {}
     }
   }
@@ -146,9 +151,10 @@ class WebSocketService {
   }
 
   /// Broadcasts that transfer finished and all chunks passed Tier 1-3 integrity.
-  void notifyTransferCompleted({String? fileId}) {
+  void notifyTransferCompleted({String? peerId, String? fileId}) {
     send({
-      'type': 'TRANSFER_COMPLETED',
+      'type': WsEventTypes.transferCompleted,
+      if (peerId != null) 'peerId': peerId,
       if (fileId != null) 'fileId': fileId,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
@@ -201,13 +207,8 @@ class WebSocketService {
     });
   }
 
-  void sendCompleted(String peerId, String fileId) {
-    send({
-      'type': 'TRANSFER_COMPLETED',
-      'peerId': peerId,
-      'fileId': fileId,
-    });
-  }
+  void sendCompleted(String peerId, String fileId) =>
+      notifyTransferCompleted(peerId: peerId, fileId: fileId);
 
   void sendFailed(String peerId, String fileId, String error) {
     send({

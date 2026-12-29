@@ -1,7 +1,12 @@
+import '../platform/platform_info.dart';
+
 enum DevicePlatform {
   iPhone,
   Android,
-  Windows;
+  Windows,
+  Linux,
+  macOS,
+  Unknown;
 
   String get displayName {
     switch (this) {
@@ -11,20 +16,30 @@ enum DevicePlatform {
         return 'Android';
       case DevicePlatform.Windows:
         return 'Windows';
+      case DevicePlatform.Linux:
+        return 'Linux';
+      case DevicePlatform.macOS:
+        return 'macOS';
+      case DevicePlatform.Unknown:
+        return 'Unknown';
     }
   }
 
   static DevicePlatform fromString(String val) {
-    switch (val.toLowerCase()) {
-      case 'iphone':
+    switch (PlatformInfo.normalizePlatformId(val)) {
       case 'ios':
         return DevicePlatform.iPhone;
-      case 'windows':
-      case 'pc':
-        return DevicePlatform.Windows;
       case 'android':
-      default:
         return DevicePlatform.Android;
+      case 'windows':
+        return DevicePlatform.Windows;
+      case 'linux':
+        return DevicePlatform.Linux;
+      case 'macos':
+        return DevicePlatform.macOS;
+      case 'unknown':
+      default:
+        return DevicePlatform.Unknown;
     }
   }
 }

@@ -383,7 +383,7 @@ class DiscoveryService {
             discovered[reply.peerId!] = PeerInfo(
               peerId: reply.peerId!,
               deviceName: reply.deviceName ?? 'FluxShare Device',
-              platform: reply.platform ?? 'android',
+              platform: reply.platform ?? 'unknown',
               ip: resolvedIp,
               httpPort: reply.port ?? 8080,
               webSocketPort: reply.port ?? 8080,
@@ -468,23 +468,36 @@ class DiscoveryService {
         }
       });
 
-      // 3. Fallback unicast wave across local /24 subnet after 350ms.
+      // 3. Fallback unicast wave across eligible local /24 subnet(s) after 350ms.
       // If the Wi-Fi router filters/blocks UDP broadcast (multicast/broadcast suppression),
       // sending unicast datagrams directly to candidate subnet IPs reaches the host.
-      if (localIp != null && localIp.contains('.')) {
-        final parts = localIp.split('.');
-        if (parts.length == 4) {
-          final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
-          unicastWaveTimer = Timer(const Duration(milliseconds: 350), () {
-            if (completer.isCompleted) return;
-            debugPrint('[FluxShare-Network] [Receiver] Dispatching fallback unicast wave across subnet $prefix.0/24');
+      final allLocalIps = await NetworkUtils.getAllLocalIpAddresses();
+      final localIpSet = <String>{
+        if (localIp != null) localIp,
+        ...allLocalIps,
+      };
+      final fallbackPrefixes =
+          await NetworkUtils.getEligibleDiscoverySubnetPrefixes(
+        candidateIps: localIpSet.toList(),
+        maxSubnets: 2,
+      );
+      if (fallbackPrefixes.isNotEmpty) {
+        unicastWaveTimer = Timer(const Duration(milliseconds: 350), () {
+          if (completer.isCompleted) return;
+          final probedIps = <String>{};
+          for (final prefix in fallbackPrefixes) {
+            debugPrint(
+                '[FluxShare-Network] [Receiver] Dispatching fallback unicast wave across subnet $prefix.0/24');
             for (int i = 1; i <= 254; i++) {
               final candidateIp = '$prefix.$i';
-              if (candidateIp == localIp) continue;
+              if (localIpSet.contains(candidateIp) ||
+                  !probedIps.add(candidateIp)) {
+                continue;
+              }
               sendPacket(InternetAddress(candidateIp));
             }
-          });
-        }
+          }
+        });
       }
 
       // Socket listen

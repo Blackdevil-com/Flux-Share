@@ -1,14 +1,28 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
+import '../platform/platform_adapters.dart';
+import '../platform/platform_capabilities.dart';
 import 'storage_diagnostics_service.dart';
 
 /// Centralized service for determining user-accessible destination directories
 /// and managing system media indexing across platforms.
 class StoragePathService {
-  static const MethodChannel _channel =
-      MethodChannel('com.example.fluxshare/background_service');
+  static StoragePathAdapter _adapter =
+      PlatformAdapterFactory.createStoragePathAdapter();
+
+  /// Active platform storage path adapter. Swappable for testing or desktop
+  /// platform implementations.
+  static StoragePathAdapter get adapter => _adapter;
+
+  @visibleForTesting
+  static set adapter(StoragePathAdapter value) => _adapter = value;
+
+  @visibleForTesting
+  static void resetAdapterForTesting() {
+    _adapter = PlatformAdapterFactory.createStoragePathAdapter();
+    customSaveDirectory = null;
+    customScanFileHandler = null;
+  }
 
   @visibleForTesting
   static Directory? customSaveDirectory;
@@ -16,10 +30,11 @@ class StoragePathService {
   @visibleForTesting
   static Future<void> Function(String path)? customScanFileHandler;
 
+  /// Returns whether OS media indexing (e.g., Android MediaScanner) is supported.
+  static bool get supportsMediaIndexing => _adapter.supportsMediaIndexing;
+
   /// Returns the user-accessible directory where received files should be stored.
-  /// On Android, prefers the public standard 'Download/FluxShare' directory
-  /// (/storage/emulated/0/Download/FluxShare).
-  /// Falls back to external files or documents if standard download path is inaccessible.
+  /// Delegates OS-specific directory selection to [adapter].
   static Future<Directory> getReceivedFilesDirectory() async {
     if (customSaveDirectory != null) {
       if (!await customSaveDirectory!.exists()) {
@@ -28,82 +43,44 @@ class StoragePathService {
       return customSaveDirectory!;
     }
 
-    if (Platform.isAndroid) {
-      // 1. Preferred user-visible public storage: /storage/emulated/0/Download/FluxShare
-      try {
-        final publicDownloadDir = Directory('/storage/emulated/0/Download');
-        if (await publicDownloadDir.exists()) {
-          final fluxDir = Directory('/storage/emulated/0/Download/FluxShare');
-          if (!await fluxDir.exists()) {
-            await fluxDir.create(recursive: true);
-          }
-          return fluxDir;
-        }
-      } catch (e) {
-        debugPrint('[StoragePathService] Public Download folder unavailable: $e');
-      }
+    return _adapter.getReceivedFilesDirectory();
+  }
 
-      // 2. Fallback to external storage directory
-      try {
-        final extDir = await getExternalStorageDirectory();
-        if (extDir != null) {
-          final fluxDir = Directory('${extDir.path}/FluxShare');
-          if (!await fluxDir.exists()) {
-            await fluxDir.create(recursive: true);
-          }
-          return fluxDir;
-        }
-      } catch (e) {
-        debugPrint('[StoragePathService] External storage unavailable: $e');
-      }
+  /// Triggers OS media indexing where supported and returns an explicit
+  /// [CapabilityResult] distinguishing unsupported platforms from failures.
+  static Future<CapabilityResult<bool>> scanFileWithResult(
+    String filePath,
+  ) async {
+    if (customScanFileHandler != null) {
+      await customScanFileHandler!(filePath);
+      return CapabilityResult.supported(true);
     }
 
-    // 3. Desktop / iOS / standard downloads directory
-    try {
-      final dlDir = await getDownloadsDirectory();
-      if (dlDir != null) {
-        final fluxDir = Directory('${dlDir.path}/FluxShare');
-        if (!await fluxDir.exists()) {
-          await fluxDir.create(recursive: true);
-        }
-        return fluxDir;
-      }
-    } catch (e) {
-      debugPrint('[StoragePathService] getDownloadsDirectory error: $e');
+    final result = await _adapter.indexMediaFile(filePath);
+    if (result.isSupported) {
+      debugPrint(
+          '[StoragePathService] MediaScanner scan requested for: $filePath');
+    } else if (result.isUnsupported) {
+      debugPrint('[StoragePathService] ${result.message}');
+    } else {
+      debugPrint(
+          '[StoragePathService] MediaScanner scan error: ${result.message}');
     }
-
-    // 4. Final fallback to documents directory
-    final docDir = await getApplicationDocumentsDirectory();
-    final fluxDir = Directory('${docDir.path}/FluxShare');
-    if (!await fluxDir.exists()) {
-      await fluxDir.create(recursive: true);
-    }
-    return fluxDir;
+    return result;
   }
 
   /// Triggers Android's MediaScannerConnection to index the saved file
   /// so that it appears immediately in the Files app, Gallery, and Downloads app.
   static Future<void> scanFile(String filePath) async {
-    if (customScanFileHandler != null) {
-      await customScanFileHandler!(filePath);
-      return;
-    }
-
-    if (Platform.isAndroid) {
-      try {
-        await _channel.invokeMethod('scanMediaFile', {'path': filePath});
-        debugPrint('[StoragePathService] MediaScanner scan requested for: $filePath');
-      } catch (e) {
-        debugPrint('[StoragePathService] MediaScanner scan error: $e');
-      }
-    }
+    await scanFileWithResult(filePath);
   }
 
   /// Queries the available bytes on the filesystem backing the received files directory.
   static Future<int?> getAvailableStorageBytes() async {
     try {
       final dir = await getReceivedFilesDirectory();
-      return await StorageDiagnosticsService().getAvailableStorageBytes(dir.path);
+      return await StorageDiagnosticsService()
+          .getAvailableStorageBytes(dir.path);
     } catch (e) {
       debugPrint('[StoragePathService] getAvailableStorageBytes error: $e');
       return null;
