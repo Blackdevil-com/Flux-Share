@@ -1,10 +1,10 @@
 # FluxShare — Ralph Loop Task Specification (PRD)
 
-- **Active Target Branch:** `refactor/platform-abstraction`
-- **Base Branch:** `test/android-baseline` (`3567afb`)
-- **Protected Branches:** `master`, `clone`, `docs/fluxshare-project-audit`, `test/android-baseline`, `docs/ralph-loop-integration`
+- **Active Target Branch:** `platform/windows-support`
+- **Base Branch:** `refactor/platform-abstraction` (`a8d9c6b`)
+- **Protected Branches:** `master`, `clone`, `docs/fluxshare-project-audit`, `test/android-baseline`, `docs/ralph-loop-integration`, `refactor/platform-abstraction`
 - **Max Iterations Per Session:** `8`
-- **Session State:** `COMPLETED_AWAITING_APPROVAL`
+- **Session State:** `COMPLETED_WITH_BLOCKED_PREREQUISITE`
 
 ---
 
