@@ -133,10 +133,18 @@ class NetworkUtils {
         name.startsWith('hyper-v') ||
         name.startsWith('wsl') ||
         name.startsWith('docker') ||
+        name.startsWith('br-') ||
+        name.startsWith('veth') ||
         name.startsWith('virbr') ||
+        name.startsWith('cni') ||
+        name.startsWith('flannel') ||
+        name.startsWith('lxc') ||
+        name.startsWith('lxd') ||
+        name.startsWith('wg') ||
         name.startsWith('npcap') ||
         name.startsWith('tailscale') ||
         name.startsWith('zerotier') ||
+        name.startsWith('zt') ||
         name.startsWith('hamachi') ||
         name.startsWith('wireguard') ||
         name.startsWith('nordlynx') ||

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'linux_storage_diagnostics_adapter.dart';
 import 'platform_capabilities.dart';
 import 'platform_info.dart';
 import 'windows_storage_diagnostics_adapter.dart';
@@ -391,6 +392,9 @@ class PlatformAdapterFactory {
   static StorageDiagnosticsAdapter createStorageDiagnosticsAdapter() {
     if (PlatformInfo.isWindows) {
       return WindowsStorageDiagnosticsAdapter();
+    }
+    if (PlatformInfo.isLinux) {
+      return LinuxStorageDiagnosticsAdapter();
     }
     return const DefaultStorageDiagnosticsAdapter();
   }

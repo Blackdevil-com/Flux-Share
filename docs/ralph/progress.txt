@@ -183,3 +183,45 @@ STATUS: AWAITING_REVIEW_BEFORE_COMMIT
 - Remaining work:
   - Human review before committing & auto-pushing `feature/protocol-standardization`.
   - Deferred follow-up: WebSocket auto-reconnect with bounded exponential backoff.
+
+================================================================================
+SESSION: phase-5-linux-desktop-support
+BRANCH: feature/linux-desktop-support
+BASE: origin/main (aa22577a4f9d9245d19d37a3b0e21ab806778556)
+MAX_ITERATIONS: 8
+STATUS: AUDIT_COMPLETE_AWAITING_REVIEW
+================================================================================
+
+[2026-12-29] Iteration 11 — Phase 5 Linux Desktop Support Audit (Read-Only)
+- Task ID: LINUX-AUDIT-001
+- Files created/modified (uncommitted — awaiting review):
+  - docs/LINUX_SUPPORT_AUDIT.md (created)
+  - docs/ralph/progress.txt (appended this entry)
+- Key findings:
+  - Core architecture (platform_info, platform_capabilities, protocol v1, LocalServer, DiscoveryService, TransferEngine, schedulers) is already Linux-ready.
+  - 4/5 native plugins support Linux (`device_info_plus`, `file_picker`, `network_info_plus`, `path_provider_linux`).
+  - `permission_handler` lacks Linux impl, but has 0 call sites in `lib/`.
+  - Needs `LinuxStorageDiagnosticsAdapter` (POSIX `df -B1 -P`) wired into `PlatformAdapterFactory`.
+  - No `linux/` runner generated yet; no production code or dependencies modified.
+- Remaining work:
+  - Human review and approval before starting Stage 1 (`flutter create --platforms=linux . --no-pub`).
+
+[2026-12-29] Iteration 12 — Phase 5 Linux Desktop Implementation
+- Task ID: LINUX-001
+- Files created/modified:
+  - linux/ (Flutter runner generated; GTK titles updated to FluxShare)
+  - .metadata (preserved android & windows, added linux)
+  - lib/platform/linux_storage_diagnostics_adapter.dart (created — POSIX df -B1 -P)
+  - lib/platform/platform_adapters.dart (wired LinuxStorageDiagnosticsAdapter)
+  - lib/network/network_utils.dart (added br-, veth, cni, flannel, lxc, lxd, wg, zt exclusions)
+  - test/linux_support_test.dart (created — 11 unit tests)
+  - docs/LINUX_SUPPORT_AUDIT.md (updated with implementation & validation results)
+- Validation results:
+  - Focused Linux + Windows network tests: 20 / 20 passed
+  - Full test suite (48 files): 322 / 322 passed (00:48)
+  - `flutter analyze --no-pub`: 0 errors, 1 existing warning, 67 infos
+  - `flutter build apk --debug --no-pub`: succeeded (19.3s)
+  - `flutter build windows --debug --no-pub`: succeeded (12.4s)
+  - `pubspec.lock`: unchanged
+- Deferred (PENDING NATIVE LINUX TESTING):
+  - Native Linux build, GTK launch, Linux <-> Android, Linux <-> Windows, Linux <-> Linux transfers.
