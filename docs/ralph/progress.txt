@@ -385,3 +385,17 @@ Files Modified:
 Summary: Replaced unconditional per-chunk raf.flush() inside ChunkWriterSession's serialized _writeQueue with periodic flushing (default flushEveryNChunks=8, configurable, 1 restores strict per-chunk flush), unified writeVerifiedChunk/writeChunk onto _enqueueWrite, added explicit flush() and pause() flush wiring, while preserving open/close flushes and the 3-tier SHA-256 gate.
 Tests: 9/9 focused chunk-writer+integration tests passed; 370/371 full suite (1 parallel CPU-load timing flake in manifest_performance_and_resilience_test passed 9/9 in isolation); flutter analyze: 0 errors, 1 existing warning, 69 infos; Android debug APK (4.2s) & Windows debug exe (13.4s) succeeded; pubspec.lock unchanged.
 Status: DONE (verified locally; pending real-device throughput benchmark).
+
+---
+Iteration: 22
+Task: PHASE-13-DISTRIBUTED-MANIFEST-RECOVERY
+Branch: feature/distributed-manifest-recovery
+Base Commit: 3a4b47872e970967bfaf927f53afc903eb86e337
+Files Created:
+- lib/transfer/manifest_replication_service.dart
+- lib/transfer/host_recovery_coordinator.dart
+- test/distributed_manifest_recovery_test.dart
+- docs/DISTRIBUTED_MANIFEST_RECOVERY_REPORT.md
+Summary: Added ManifestReplicationService (manifest validation, compatibility checks, peer replication, and GET /peer chunk availability sync) and HostRecoveryCoordinator (thresholded host-loss detection, deterministic coordinator election, explicit unrecoverableChunks reporting, and bounded recovery attempts), verified with a real 3-node loopback HOST -> A -> (host stop) -> B integration test. Zero Protocol v1 or LocalServer changes required. Preserved all uncommitted DEVICE_IDENTITY diagnostics and generated files.
+Tests: 5/5 focused recovery tests passed; 376/376 full suite passed; flutter analyze: 0 errors, 1 existing warning, 69 infos; Android debug APK (3.0s) & Windows debug exe (8.7s) succeeded; pubspec.lock unchanged.
+Status: DONE (verified locally via loopback; pending UI failover wiring and physical LAN test).
