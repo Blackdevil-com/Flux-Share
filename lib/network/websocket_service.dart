@@ -165,17 +165,21 @@ class WebSocketService {
   }
 
   /// Broadcasts that transfer has been paused.
-  void notifyTransferPaused() {
+  void notifyTransferPaused({String? sessionId, String? peerId}) {
     send({
       'type': 'TRANSFER_PAUSED',
+      if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
+      if (peerId != null && peerId.isNotEmpty) 'peerId': peerId,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
   }
 
   /// Broadcasts that transfer has been resumed.
-  void notifyTransferResumed() {
+  void notifyTransferResumed({String? sessionId, String? peerId}) {
     send({
       'type': 'TRANSFER_RESUMED',
+      if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
+      if (peerId != null && peerId.isNotEmpty) 'peerId': peerId,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
   }

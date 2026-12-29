@@ -452,3 +452,19 @@ Files Created:
 Summary: Introduced TransferStartGate (order-independent Accept vs Start Transfer single-flight state gate, sessionId validation, idempotency, releaseStartLockOnFailure, and GET /manifests HTTP batch-readiness verification with zero sleeps or blind retries). Preserved all uncommitted DEVICE_IDENTITY diagnostics (including ReceiveFileScreen) and generated files untouched.
 Tests: 9/9 focused ordering+404 tests passed; 389/390 full serial suite (1 pre-existing WS relay flake in cooperative_forwarding_test passed 2/2 on isolated re-run); flutter analyze: 0 errors, 1 existing warning, 70 infos; Android debug (4.7s) & release (2.9s, 22.8MB) APKs + Windows debug (10.1s) & release (11.1s) exes succeeded; pubspec.lock unchanged.
 Status: DONE (TransferStartGate verified locally; ReceiveFileScreen wiring deferred until uncommitted DEVICE_IDENTITY logs are resolved).
+
+---
+Iteration: 27
+Task: FIX-UCB1-AND-SENDER-PAUSE
+Branch: fix/ucb1-and-sender-pause
+Base Commit: 0ed6ef4c6df454f9f3ec84bba6e0b29d755c0eb7
+Files Created:
+- test/ucb1_and_sender_pause_regression_test.dart
+- docs/UCB1_TRANSFER_AND_REMOTE_PAUSE_FIX_REPORT.md
+Files Modified:
+- lib/transfer/transfer_session_manager.dart
+- lib/transfer/transfer_engine.dart
+- lib/network/websocket_service.dart
+Summary: Confirmed UCB1 itself does not cause HTTP 404 (exposes the pre-existing Accept/Start race fixed by TransferStartGate/4df3721). Fixed sender-side pause/resume end-to-end by tracking _isPaused in TransferSessionManager, broadcasting session-scoped TRANSFER_PAUSED/TRANSFER_RESUMED over WebSocket, honoring them in TransferEngine.handleSwarmControlMessage(notifyRemote: false), and preserving Paused status across progress updates. Zero Protocol v1 breaking changes; preserved all uncommitted DEVICE_IDENTITY diagnostics and generated files.
+Tests: 6/6 new UCB1+pause tests passed; 396/396 full serial suite passed (exit code 0); flutter analyze: 0 errors, 1 existing warning, 70 infos; Android debug (4.6s) & release (3.0s, 22.8MB) APKs + Windows debug (19.4s) & release (43.3s) exes succeeded; pubspec.lock unchanged.
+Status: DONE (verified locally; pending live physical-device test).

@@ -8,6 +8,7 @@ import '../models/file_info.dart';
 import '../models/manifest.dart';
 import '../models/transfer.dart';
 import '../network/local_server.dart';
+import '../protocol/protocol_constants.dart';
 import '../services/background_transfer_service.dart';
 import '../services/managed_temporary_file_service.dart';
 import 'batch_transfer_coordinator.dart';
@@ -108,7 +109,9 @@ class TransferSessionManager {
   String? _roomPin;
   String? _activeSessionId;
   bool _isHost = false;
+  bool _isPaused = false;
   bool _hostCompletedEmitted = false;
+  bool get isPaused => _isPaused;
   double _displayedProgressPercent = 0.0;
   double _lastEffectiveSpeed = 0.0;
   DateTime? _lastHostSnapshotTime;
@@ -150,6 +153,7 @@ class TransferSessionManager {
     _cleanExistingSession();
 
     _isHost = true;
+    _isPaused = false;
     _hostCompletedEmitted = false;
     _activeSessionId = sessionId ?? batchManifest.batchId;
     _activeServer = server;
@@ -532,6 +536,16 @@ class TransferSessionManager {
         _hostReceiverBytes[peerId] = 0;
       }
       _updateHostSnapshot();
+    } else if (type == WsEventTypes.transferPaused) {
+      if (!_isPaused) {
+        _isPaused = true;
+        _updateHostSnapshot();
+      }
+    } else if (type == WsEventTypes.transferResumed) {
+      if (_isPaused) {
+        _isPaused = false;
+        _updateHostSnapshot();
+      }
     } else if (type == 'RECEIVER_FAILED') {
       _updateHostSnapshot();
     }
@@ -683,9 +697,13 @@ class TransferSessionManager {
       isHost: true,
       status: isAllCompleted
           ? TransferStatus.completed
-          : (hasFailed ? TransferStatus.failed : TransferStatus.transferring),
+          : (hasFailed
+              ? TransferStatus.failed
+              : (_isPaused
+                  ? TransferStatus.paused
+                  : TransferStatus.transferring)),
       progressPercent: isAllCompleted ? 100.0 : _displayedProgressPercent,
-      speedMbPerSec: isAllCompleted ? 0.0 : effectiveSpeed,
+      speedMbPerSec: (isAllCompleted || _isPaused) ? 0.0 : effectiveSpeed,
       bytesTransferred: isAllCompleted ? totalBytes : bytesTransferred,
       totalBytes: totalBytes,
       remainingSeconds: remainingSec,
@@ -720,10 +738,21 @@ class TransferSessionManager {
   }
 
   void pause() {
+    if (_isPaused) return;
+    _isPaused = true;
     if (_activeCoordinator != null) {
       _activeCoordinator!.pause();
     } else if (_activeSingleEngine != null) {
       _activeSingleEngine!.pause();
+    } else if (_isHost && _activeServer != null) {
+      _activeServer!.broadcastMessage({
+        'type': WsEventTypes.transferPaused,
+        'protocolVersion': kProtocolVersion,
+        'sessionId': _activeBatchManifest?.batchId ?? _activeSessionId ?? '',
+        'peerId': _activeServer!.localPeerId,
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+      });
+      _updateHostSnapshot();
     }
     BackgroundTransferService.instance.updateProgress(
       title: 'FluxShare — Transfer Paused',
@@ -735,14 +764,26 @@ class TransferSessionManager {
   }
 
   void resume() {
+    if (!_isPaused) return;
+    _isPaused = false;
     if (_activeCoordinator != null) {
       _activeCoordinator!.resume();
     } else if (_activeSingleEngine != null) {
       _activeSingleEngine!.resume();
+    } else if (_isHost && _activeServer != null) {
+      _activeServer!.broadcastMessage({
+        'type': WsEventTypes.transferResumed,
+        'protocolVersion': kProtocolVersion,
+        'sessionId': _activeBatchManifest?.batchId ?? _activeSessionId ?? '',
+        'peerId': _activeServer!.localPeerId,
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+      });
+      _updateHostSnapshot();
     }
   }
 
   Future<void> cancel() async {
+    _isPaused = false;
     await _activeSub?.cancel();
     _activeSub = null;
 

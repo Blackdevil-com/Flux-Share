@@ -82,7 +82,8 @@ class TransferEngine {
   final Map<int, ChunkState> _chunkStates = {};
   final Map<int, int> _chunkFailureCounts = {};
   final MetricsCollector _metricsCollector = MetricsCollector();
-  final TransferMetricsCalculator _metricsCalculator = TransferMetricsCalculator();
+  final TransferMetricsCalculator _metricsCalculator =
+      TransferMetricsCalculator();
   final Map<String, int> _peerChunkContributions = {};
 
   TransferStatus _status = TransferStatus.starting;
@@ -105,7 +106,8 @@ class TransferEngine {
   int get recoveryAttempts => _recoveryCoordinator.recoveryAttempts;
   HostRecoveryCoordinator get recoveryCoordinator => _recoveryCoordinator;
 
-  final _progressController = StreamController<TransferProgressEvent>.broadcast();
+  final _progressController =
+      StreamController<TransferProgressEvent>.broadcast();
 
   TransferEngine({
     required this.manifest,
@@ -141,11 +143,13 @@ class TransferEngine {
     }
   }
 
-  Stream<TransferProgressEvent> get progressStream => _progressController.stream;
+  Stream<TransferProgressEvent> get progressStream =>
+      _progressController.stream;
   TransferStatus get status => _status;
   bool get isPreviewReady => _isPreviewReady;
   ChunkScheduler get activeScheduler => scheduler;
-  Map<String, int> get peerChunkContributions => Map.unmodifiable(_peerChunkContributions);
+  Map<String, int> get peerChunkContributions =>
+      Map.unmodifiable(_peerChunkContributions);
 
   double get progressPercent => manifest.fileSize > 0
       ? (_bytesTransferred / manifest.fileSize) * 100.0
@@ -162,7 +166,8 @@ class TransferEngine {
     _transferStopwatch.start();
 
     // Map scheduler runtime type to human-readable mode
-    final schedulerName = scheduler.runtimeType.toString()
+    final schedulerName = scheduler.runtimeType
+        .toString()
         .replaceAll('Scheduler', '')
         .toLowerCase();
 
@@ -208,7 +213,9 @@ class TransferEngine {
       );
       if (loadedCheckpoint != null && loadedCheckpoint.isNotEmpty) {
         for (final cid in loadedCheckpoint) {
-          if (cid >= 0 && cid < manifest.chunks.length && !_verifiedChunks.contains(cid)) {
+          if (cid >= 0 &&
+              cid < manifest.chunks.length &&
+              !_verifiedChunks.contains(cid)) {
             _chunkStates[cid] = ChunkState.completed;
             _verifiedChunks.add(cid);
             final c = manifest.chunks.firstWhere((x) => x.chunkId == cid);
@@ -278,7 +285,8 @@ class TransferEngine {
     if (availableMissing.isEmpty) return null;
 
     // Filter candidate peers through transport capacity and cooldown constraints
-    final eligibleCandidates = _concurrencyManager.filterAvailableCandidates(swarmPeers);
+    final eligibleCandidates =
+        _concurrencyManager.filterAvailableCandidates(swarmPeers);
     if (eligibleCandidates.isEmpty) {
       return null;
     }
@@ -313,7 +321,8 @@ class TransferEngine {
       return null;
     }
 
-    final chunkMeta = manifest.chunks.firstWhere((c) => c.chunkId == targetChunkId);
+    final chunkMeta =
+        manifest.chunks.firstWhere((c) => c.chunkId == targetChunkId);
     _chunkStates[targetChunkId] = ChunkState.requested;
 
     // Mark request in flight
@@ -364,7 +373,8 @@ class TransferEngine {
     );
 
     if (timeToFirstByte != null) {
-      _metricsCollector.recordTimeToFirstByte(chunkId, timeToFirstByte.inMilliseconds);
+      _metricsCollector.recordTimeToFirstByte(
+          chunkId, timeToFirstByte.inMilliseconds);
     }
 
     _metricsCollector.recordPeerConcurrency(
@@ -410,7 +420,8 @@ class TransferEngine {
   }
 
   /// Handles chunk failure: Multiplicative Decrease, Cooldown, scheduler feedback, and immediate reassignment.
-  void _handleChunkFailure(int chunkId, String sourcePeerId, String reason, {TransferFailureReason? failureReason}) {
+  void _handleChunkFailure(int chunkId, String sourcePeerId, String reason,
+      {TransferFailureReason? failureReason}) {
     if (_status == TransferStatus.cancelled) return;
 
     _lastFailureReason = failureReason ?? TransferFailureReason.unknown;
@@ -423,12 +434,12 @@ class TransferEngine {
     // early exit so `connectionRefused` from a dead host triggers failover
     // into surviving peers instead of immediately aborting the session.
     final isCoordinatorFailure = sourcePeerId == _activeCoordinatorPeerId;
-    final isReachabilityFailure = failureReason ==
-            TransferFailureReason.connectionRefused ||
-        failureReason == TransferFailureReason.timeoutConnection ||
-        failureReason == TransferFailureReason.timeoutHeaders ||
-        failureReason == TransferFailureReason.timeoutBody ||
-        failureReason == null;
+    final isReachabilityFailure =
+        failureReason == TransferFailureReason.connectionRefused ||
+            failureReason == TransferFailureReason.timeoutConnection ||
+            failureReason == TransferFailureReason.timeoutHeaders ||
+            failureReason == TransferFailureReason.timeoutBody ||
+            failureReason == null;
     if (isCoordinatorFailure &&
         failureReason == TransferFailureReason.connectionRefused &&
         _status == TransferStatus.transferring) {
@@ -454,7 +465,8 @@ class TransferEngine {
 
     if (failures >= 5 && !_recoveryInProgress) {
       _chunkStates[chunkId] = ChunkState.failed;
-      _handleFatalError('Chunk $chunkId failed after 5 retry attempts: $reason', failureReason: TransferFailureReason.retriesExhausted);
+      _handleFatalError('Chunk $chunkId failed after 5 retry attempts: $reason',
+          failureReason: TransferFailureReason.retriesExhausted);
       return;
     }
 
@@ -506,7 +518,8 @@ class TransferEngine {
     if (_isPreviewReady) return;
 
     final ext = manifest.fileName.split('.').last.toLowerCase();
-    final isStreamable = ['mp4', 'mkv', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'pdf'].contains(ext);
+    final isStreamable =
+        ['mp4', 'mkv', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'pdf'].contains(ext);
     if (!isStreamable) return;
 
     // Prerequisite: Contiguous verified prefix of first 20% of chunks from offset 0
@@ -521,7 +534,8 @@ class TransferEngine {
 
     if (allRequiredVerified) {
       _isPreviewReady = true;
-      _metricsCollector.recordTimeToFirstPreviewReady(_transferStopwatch.elapsedMilliseconds);
+      _metricsCollector.recordTimeToFirstPreviewReady(
+          _transferStopwatch.elapsedMilliseconds);
     }
   }
 
@@ -540,7 +554,8 @@ class TransferEngine {
 
     // TIER 1: Destination file must exist on disk
     if (!await destinationFile.exists()) {
-      _handleFatalError('Integrity Failure (Tier 1): Destination file does not exist on disk.');
+      _handleFatalError(
+          'Integrity Failure (Tier 1): Destination file does not exist on disk.');
       return;
     }
 
@@ -583,7 +598,8 @@ class TransferEngine {
     }
   }
 
-  void _handleFatalError(String errorMsg, {TransferFailureReason? failureReason}) {
+  void _handleFatalError(String errorMsg,
+      {TransferFailureReason? failureReason}) {
     _unsubscribeFromSwarmEvents();
     _status = TransferStatus.failed;
     _lastErrorMessage = errorMsg;
@@ -603,28 +619,38 @@ class TransferEngine {
     }
   }
 
-  void pause() {
+  void pause({bool notifyRemote = true}) {
     if (_status != TransferStatus.transferring) return;
     _status = TransferStatus.paused;
     for (final worker in _workers) {
       worker.pause();
     }
     unawaited(_writerSession.flush());
-    try {
-      webSocketService?.notifyTransferPaused();
-    } catch (_) {}
+    if (notifyRemote) {
+      try {
+        webSocketService?.notifyTransferPaused(
+          sessionId: localServer.activeBatchId,
+          peerId: localPeerId,
+        );
+      } catch (_) {}
+    }
     _emitProgress();
   }
 
-  void resume() {
+  void resume({bool notifyRemote = true}) {
     if (_status != TransferStatus.paused) return;
     _status = TransferStatus.transferring;
     for (final worker in _workers) {
       worker.resume();
     }
-    try {
-      webSocketService?.notifyTransferResumed();
-    } catch (_) {}
+    if (notifyRemote) {
+      try {
+        webSocketService?.notifyTransferResumed(
+          sessionId: localServer.activeBatchId,
+          peerId: localPeerId,
+        );
+      } catch (_) {}
+    }
     _emitProgress();
   }
 
@@ -646,7 +672,8 @@ class TransferEngine {
     try {
       if (await destinationFile.exists()) {
         await destinationFile.delete();
-        debugPrint('[FluxShare-Storage] Deleted incomplete receiver file upon cancellation: ');
+        debugPrint(
+            '[FluxShare-Storage] Deleted incomplete receiver file upon cancellation: ');
       }
     } catch (_) {}
     try {
@@ -663,7 +690,8 @@ class TransferEngine {
     }
   }
 
-  void _emitProgress({String? errorMessage, TransferFailureReason? failureReason}) {
+  void _emitProgress(
+      {String? errorMessage, TransferFailureReason? failureReason}) {
     final metrics = _metricsCalculator.update(
       totalBytesTransferred: _bytesTransferred,
       totalFileSize: manifest.fileSize,
@@ -687,7 +715,9 @@ class TransferEngine {
 
   /// Applies dynamic optimization settings recommended by AI and approved by user.
   void applyOptimizationSettings({int? maxWorkers}) {
-    if (maxWorkers != null && maxWorkers > 0 && _status == TransferStatus.transferring) {
+    if (maxWorkers != null &&
+        maxWorkers > 0 &&
+        _status == TransferStatus.transferring) {
       if (maxWorkers < _workers.length) {
         while (_workers.length > maxWorkers) {
           final removed = _workers.removeLast();
@@ -773,6 +803,28 @@ class TransferEngine {
         }
       }
       PeerManager().addPeerChunk(senderPeerId, chunkId);
+    } else if (type == WsEventTypes.transferPaused) {
+      final msgSessionId = message['sessionId'] as String?;
+      final activeBatchId = localServer.activeBatchId;
+      if (msgSessionId != null &&
+          msgSessionId.isNotEmpty &&
+          activeBatchId != null &&
+          activeBatchId.isNotEmpty &&
+          msgSessionId != activeBatchId) {
+        return;
+      }
+      pause(notifyRemote: false);
+    } else if (type == WsEventTypes.transferResumed) {
+      final msgSessionId = message['sessionId'] as String?;
+      final activeBatchId = localServer.activeBatchId;
+      if (msgSessionId != null &&
+          msgSessionId.isNotEmpty &&
+          activeBatchId != null &&
+          activeBatchId.isNotEmpty &&
+          msgSessionId != activeBatchId) {
+        return;
+      }
+      resume(notifyRemote: false);
     } else if (type == WsEventTypes.receiverFailed ||
         type == WsEventTypes.transferFailed ||
         type == WsEventTypes.transferCancelled) {
