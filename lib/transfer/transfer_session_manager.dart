@@ -37,6 +37,7 @@ class TransferProgressSnapshot {
   final bool isPreviewReady;
   final int elapsedSeconds;
   final double averageSpeedMbPerSec;
+  final String? schedulerMode;
 
   const TransferProgressSnapshot({
     required this.sessionId,
@@ -58,6 +59,7 @@ class TransferProgressSnapshot {
     this.isPreviewReady = false,
     this.elapsedSeconds = 0,
     this.averageSpeedMbPerSec = 0.0,
+    this.schedulerMode,
   });
 
   bool get isCompleted => status == TransferStatus.completed;
@@ -112,9 +114,9 @@ class TransferProgressSnapshot {
         ? averageSpeedMbPerSec
         : (speedMbPerSec.isFinite && speedMbPerSec > 0 ? speedMbPerSec : 0.0);
     if (safeSpeed > 0.0) {
-      return '${safeSpeed.toStringAsFixed(1)} MB/s';
+      return '${safeSpeed.toStringAsFixed(2)} MB/s';
     }
-    return '0.0 MB/s';
+    return '0.00 MB/s';
   }
 
   String get formattedRemainingTime {
@@ -172,8 +174,13 @@ class TransferSessionManager {
   DateTime? _sessionCompletedAt;
   Duration? _confirmedReceiverDuration;
   double? _confirmedReceiverAverageSpeed;
+  String? _confirmedSchedulerMode;
+  final Stopwatch _activeStopwatch = Stopwatch();
 
   Duration _activeElapsedDuration([DateTime? now]) {
+    if (_activeStopwatch.isRunning || _activeStopwatch.elapsedMicroseconds > 0) {
+      return _activeStopwatch.elapsed;
+    }
     final started = _sessionStartedAt;
     if (started == null) return Duration.zero;
     final end = _sessionCompletedAt ?? _pausedAt ?? (now ?? DateTime.now());
@@ -250,6 +257,10 @@ class TransferSessionManager {
     _sessionCompletedAt = null;
     _confirmedReceiverDuration = null;
     _confirmedReceiverAverageSpeed = null;
+    _confirmedSchedulerMode = null;
+    _activeStopwatch
+      ..reset()
+      ..start();
     for (final r in receivers) {
       _hostReceiverProgress[r.id] = 0.0;
       _hostReceiverBytes[r.id] = 0;
@@ -331,6 +342,10 @@ class TransferSessionManager {
     _sessionCompletedAt = null;
     _confirmedReceiverDuration = null;
     _confirmedReceiverAverageSpeed = null;
+    _confirmedSchedulerMode = null;
+    _activeStopwatch
+      ..reset()
+      ..start();
     _activeCoordinator = coordinator;
     _activeBatchManifest = batchManifest;
     _activeFileInfo =
@@ -384,6 +399,10 @@ class TransferSessionManager {
     _sessionCompletedAt = null;
     _confirmedReceiverDuration = null;
     _confirmedReceiverAverageSpeed = null;
+    _confirmedSchedulerMode = null;
+    _activeStopwatch
+      ..reset()
+      ..start();
     _activeSingleEngine = engine;
     _activeManifest = manifest;
     _activeFileInfo = fileInfo;
@@ -471,6 +490,7 @@ class TransferSessionManager {
       isPreviewReady: activeItem.engine?.isPreviewReady ?? false,
       elapsedSeconds: activeElapsed.inSeconds,
       averageSpeedMbPerSec: avgSpeed,
+      schedulerMode: _activeCoordinator?.schedulerMode,
     );
     _emitSnapshot();
 
@@ -524,6 +544,7 @@ class TransferSessionManager {
       isPreviewReady: event.isPreviewReady,
       elapsedSeconds: activeElapsed.inSeconds,
       averageSpeedMbPerSec: avgSpeed,
+      schedulerMode: _activeSingleEngine?.instantiatedSchedulerMode,
     );
     _emitSnapshot();
 
@@ -653,10 +674,15 @@ class TransferSessionManager {
       if (rawAvgSpeed != null && rawAvgSpeed.isFinite && rawAvgSpeed > 0) {
         _confirmedReceiverAverageSpeed = rawAvgSpeed;
       }
+      final rawScheduler = (msg['schedulerMode'] as String?)?.trim();
+      if (rawScheduler != null && rawScheduler.isNotEmpty) {
+        _confirmedSchedulerMode = rawScheduler;
+      }
       debugPrint(
         '[FluxShare-Batch] [TX_COMPLETE_ACK] sessionId=${_activeBatchManifest?.batchId} '
         'peerId=$peerId fileId=$fileId bytes=${_hostReceiverBytes[peerId]} '
-        'rxDurationMs=$rawDurationMs rxAvgSpeed=${rawAvgSpeed?.toStringAsFixed(2)}',
+        'rxDurationMs=$rawDurationMs rxAvgSpeed=${rawAvgSpeed?.toStringAsFixed(2)} '
+        'scheduler=$_confirmedSchedulerMode',
       );
       _updateHostSnapshot();
     } else if (type == 'RECEIVER_JOINED' || type == 'RECEIVER_READY') {
@@ -673,6 +699,7 @@ class TransferSessionManager {
       }
       if (!_isPaused) {
         _isPaused = true;
+        _activeStopwatch.stop();
         _pausedAt ??= DateTime.now();
         _updateHostSnapshot();
       }
@@ -684,6 +711,7 @@ class TransferSessionManager {
       }
       if (_isPaused) {
         _isPaused = false;
+        _activeStopwatch.start();
         if (_pausedAt != null) {
           _totalPausedDuration += DateTime.now().difference(_pausedAt!);
           _pausedAt = null;
@@ -800,6 +828,7 @@ class TransferSessionManager {
     if (isAllCompleted) {
       if (_hostCompletedEmitted) return;
       _hostCompletedEmitted = true;
+      _activeStopwatch.stop();
       _sessionCompletedAt ??= DateTime.now();
       if (_pausedAt != null) {
         _totalPausedDuration += _sessionCompletedAt!.difference(_pausedAt!);
@@ -880,6 +909,7 @@ class TransferSessionManager {
       connectedReceivers: _activeServer?.connectedReceivers ?? [],
       elapsedSeconds: activeElapsed.inSeconds,
       averageSpeedMbPerSec: averageSpeedMbPerSec,
+      schedulerMode: _confirmedSchedulerMode,
     );
     _emitSnapshot();
 
@@ -908,6 +938,7 @@ class TransferSessionManager {
   void pause() {
     if (_isPaused) return;
     _isPaused = true;
+    _activeStopwatch.stop();
     _pausedAt ??= DateTime.now();
     if (_activeCoordinator != null) {
       _activeCoordinator!.pause();
@@ -935,6 +966,7 @@ class TransferSessionManager {
   void resume() {
     if (!_isPaused) return;
     _isPaused = false;
+    _activeStopwatch.start();
     if (_pausedAt != null) {
       _totalPausedDuration += DateTime.now().difference(_pausedAt!);
       _pausedAt = null;
@@ -1045,6 +1077,10 @@ class TransferSessionManager {
     _sessionCompletedAt = null;
     _confirmedReceiverDuration = null;
     _confirmedReceiverAverageSpeed = null;
+    _confirmedSchedulerMode = null;
+    _activeStopwatch
+      ..reset()
+      ..start();
     _hostCompletedEmitted = false;
     if (_activeServer != null) {
       _activeServer!.removeControlListener(_handleHostControlMessage);

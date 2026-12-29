@@ -113,18 +113,22 @@ class BatchTransferCoordinator {
   bool _isCancelled = false;
   bool _isPaused = false;
   int _currentIndex = 0;
-  DateTime? _batchStartedAt;
-  DateTime? _pausedAt;
-  Duration _totalPausedDuration = Duration.zero;
+  final Stopwatch _activeStopwatch = Stopwatch();
   Completer<bool>? _batchCompleter;
 
-  Duration _activeElapsedDuration([DateTime? now]) {
-    final started = _batchStartedAt;
-    if (started == null) return Duration.zero;
-    final end = _pausedAt ?? (now ?? DateTime.now());
-    final raw = end.difference(started) - _totalPausedDuration;
-    return raw.isNegative ? Duration.zero : raw;
+  Duration _activeElapsedDuration() {
+    return _activeStopwatch.elapsed;
   }
+
+  static String canonicalSchedulerMode(ChunkScheduler s) {
+    final name = s.runtimeType.toString();
+    if (name == 'UCB1AdaptiveScheduler') return 'ucb1-adaptive';
+    if (name == 'SequentialPriorityScheduler') return 'sequential-priority';
+    if (name == 'RoundRobinScheduler') return 'round-robin';
+    return name.replaceAll('Scheduler', '').toLowerCase();
+  }
+
+  String get schedulerMode => canonicalSchedulerMode(scheduler);
 
   BatchTransferCoordinator({
     required this.batchId,
@@ -167,9 +171,9 @@ class BatchTransferCoordinator {
     if (_isCancelled) return false;
     _batchCompleter = Completer<bool>();
     _isPaused = false;
-    _batchStartedAt = DateTime.now();
-    _pausedAt = null;
-    _totalPausedDuration = Duration.zero;
+    _activeStopwatch
+      ..reset()
+      ..start();
 
     _emitProgress();
     unawaited(_processQueue());
@@ -210,6 +214,7 @@ class BatchTransferCoordinator {
         coordinatorPeerId: coordinatorPeerId,
         concurrentWorkers: concurrentWorkers,
         scheduler: scheduler,
+        configuredSchedulerMode: schedulerMode,
         networkMode: networkMode,
         notifyCompletionOnFinish:
             false, // Batch coordinator controls transfer completion
@@ -376,7 +381,7 @@ class BatchTransferCoordinator {
 
   void pause() {
     _isPaused = true;
-    _pausedAt ??= DateTime.now();
+    _activeStopwatch.stop();
     if (_currentIndex < items.length) {
       items[_currentIndex].engine?.pause();
     }
@@ -385,9 +390,8 @@ class BatchTransferCoordinator {
 
   void resume() {
     _isPaused = false;
-    if (_pausedAt != null) {
-      _totalPausedDuration += DateTime.now().difference(_pausedAt!);
-      _pausedAt = null;
+    if (!_isCancelled) {
+      _activeStopwatch.start();
     }
     if (_currentIndex < items.length) {
       items[_currentIndex].engine?.resume();
@@ -448,6 +452,7 @@ class BatchTransferCoordinator {
         'chunkCount': item.manifest.chunkCount,
         'chunkSize': item.manifest.chunkSize,
         'retryCount': item.retryCount,
+        'schedulerMode': schedulerMode,
       },
     );
 
@@ -531,6 +536,7 @@ class BatchTransferCoordinator {
       });
 
       if (isAllCompleted && !_isCancelled) {
+        _activeStopwatch.stop();
         final activeElapsed = _activeElapsedDuration();
         final avgSpeed = activeElapsed.inMicroseconds > 0 && totalBytes > 0
             ? (totalBytes / (1024 * 1024)) /
@@ -539,7 +545,7 @@ class BatchTransferCoordinator {
         debugPrint(
           '[FluxShare-Batch] [RX_COMPLETE] batchId=$batchId peerId=$localPeerId '
           'bytes=$totalBytes elapsedMs=${activeElapsed.inMilliseconds} '
-          'avgSpeedMbPerSec=${avgSpeed.toStringAsFixed(2)}',
+          'avgSpeedMbPerSec=${avgSpeed.toStringAsFixed(2)} scheduler=$schedulerMode',
         );
         webSocketService!.send({
           'type': 'TRANSFER_COMPLETED',
@@ -550,6 +556,7 @@ class BatchTransferCoordinator {
           'durationMs': activeElapsed.inMilliseconds,
           'elapsedSeconds': activeElapsed.inSeconds,
           'averageSpeedMbPerSec': avgSpeed.isFinite ? avgSpeed : 0.0,
+          'schedulerMode': schedulerMode,
         });
       }
     }

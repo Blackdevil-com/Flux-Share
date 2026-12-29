@@ -233,6 +233,12 @@ class _TransfersScreenState extends State<TransfersScreen> {
             MaterialPageRoute(
               builder: (context) => TransferDetailsScreen(
                 fileInfo: transfer.fileInfo,
+                schedulerMode: transfer.chunkStats['schedulerMode'] as String?,
+                chunkCount: (transfer.chunkStats['chunkCount'] as num?)?.toInt(),
+                retryCount: (transfer.chunkStats['retryCount'] as num?)?.toInt(),
+                avgSpeedText: transfer.transferSpeedMbPerSec > 0
+                    ? '${transfer.transferSpeedMbPerSec.toStringAsFixed(2)} MB/s'
+                    : '0.00 MB/s',
               ),
             ),
           );
@@ -386,6 +392,12 @@ class _TransfersScreenState extends State<TransfersScreen> {
             MaterialPageRoute(
               builder: (context) => TransferDetailsScreen(
                 fileInfo: transfer.fileInfo,
+                schedulerMode: transfer.chunkStats['schedulerMode'] as String?,
+                chunkCount: (transfer.chunkStats['chunkCount'] as num?)?.toInt(),
+                retryCount: (transfer.chunkStats['retryCount'] as num?)?.toInt(),
+                avgSpeedText: transfer.transferSpeedMbPerSec > 0
+                    ? '${transfer.transferSpeedMbPerSec.toStringAsFixed(2)} MB/s'
+                    : '0.00 MB/s',
               ),
             ),
           );

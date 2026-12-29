@@ -58,6 +58,7 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
   double _speedMbPerSec = 0.0;
   double _averageSpeedMbPerSec = 0.0;
   int _elapsedSeconds = 0;
+  String? _schedulerMode;
   DateTime? _localStartedAt;
   DateTime? _localPausedAt;
   Duration _localPausedDuration = Duration.zero;
@@ -120,6 +121,7 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
       _speedMbPerSec = snap.speedMbPerSec;
       _averageSpeedMbPerSec = snap.averageSpeedMbPerSec;
       _elapsedSeconds = snap.elapsedSeconds;
+      _schedulerMode = snap.schedulerMode;
       _bytesTransferred = snap.bytesTransferred;
       _remainingSeconds = snap.remainingSeconds;
       _isPaused = snap.isPaused;
@@ -145,6 +147,9 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
           }
           if (snap.elapsedSeconds > 0 || snap.isCompleted) {
             _elapsedSeconds = snap.elapsedSeconds;
+          }
+          if (snap.schedulerMode != null && snap.schedulerMode!.isNotEmpty) {
+            _schedulerMode = snap.schedulerMode;
           }
           _bytesTransferred = snap.bytesTransferred;
           _remainingSeconds = snap.remainingSeconds;
@@ -377,6 +382,9 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
       chunkStats: {
         'totalFiles': totalFiles,
         'batchId': widget.batchManifest?.batchId,
+        if (_schedulerMode != null && _schedulerMode!.isNotEmpty)
+          'schedulerMode': _schedulerMode,
+        if (_elapsedSeconds > 0) 'elapsedSeconds': _elapsedSeconds,
       },
     );
 
@@ -572,7 +580,14 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
 
     final durationText =
         TransferProgressSnapshot.formatDurationSeconds(finalElapsedSeconds);
-    final avgSpeedText = '${finalAvgSpeed.toStringAsFixed(1)} MB/s';
+    final avgSpeedText = '${finalAvgSpeed.toStringAsFixed(2)} MB/s';
+    final effectiveSchedulerMode =
+        (sessionSnap?.schedulerMode != null &&
+                sessionSnap!.schedulerMode!.isNotEmpty)
+            ? sessionSnap.schedulerMode
+            : (_schedulerMode ??
+                _activeCoordinator?.schedulerMode ??
+                widget.engine?.instantiatedSchedulerMode);
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
@@ -583,6 +598,7 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
           durationText: durationText,
           avgSpeedText: avgSpeedText,
           chunkCount: totalChunks,
+          schedulerMode: effectiveSchedulerMode,
         ),
       ),
     );

@@ -249,7 +249,7 @@ void main() {
       expect(snap.elapsedSeconds, 18);
       expect(snap.formattedDuration, '00:18');
       expect(snap.averageSpeedMbPerSec, closeTo(8.2, 0.001));
-      expect(snap.formattedAverageSpeed, '8.2 MB/s');
+      expect(snap.formattedAverageSpeed, '8.20 MB/s');
     });
   });
 

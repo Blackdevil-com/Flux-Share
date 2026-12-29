@@ -24,21 +24,36 @@ class TransferDetailsScreen extends StatelessWidget {
   final String avgSpeedText;
   final int receiversCount;
   final TransferMetrics? metrics;
+  final String? schedulerMode;
+  final int? chunkCount;
+  final int? retryCount;
 
   const TransferDetailsScreen({
     super.key,
     this.fileInfo,
     this.durationText = '--:--',
-    this.avgSpeedText = '0.0 MB/s',
+    this.avgSpeedText = '0.00 MB/s',
     this.receiversCount = 3,
     this.metrics,
+    this.schedulerMode,
+    this.chunkCount,
+    this.retryCount,
   });
 
   @override
   Widget build(BuildContext context) {
     final collector = MetricsCollector();
-    final effectiveMetrics = metrics ??
-        (collector.getHistory().isNotEmpty ? collector.getHistory().last : null);
+    TransferMetrics? matchedMetrics = metrics;
+    if (matchedMetrics == null && fileInfo != null) {
+      final history = collector.getHistory();
+      for (final m in history.reversed) {
+        if (m.fileId == fileInfo!.id) {
+          matchedMetrics = m;
+          break;
+        }
+      }
+    }
+    final effectiveMetrics = matchedMetrics;
 
     final file = fileInfo ??
         (effectiveMetrics != null
@@ -54,16 +69,30 @@ class TransferDetailsScreen extends StatelessWidget {
               )
             : MockData.mockFiles[0]);
 
-    final duration = effectiveMetrics != null
-        ? '${(effectiveMetrics.totalDistributionTimeMillis / 1000).toStringAsFixed(1)}s'
-        : durationText;
-    final speed = effectiveMetrics != null
-        ? '${effectiveMetrics.aggregateThroughputMbps.toStringAsFixed(1)} Mbps'
-        : avgSpeedText;
-    final scheduler = effectiveMetrics?.schedulerMode.toUpperCase() ?? 'ROUND-ROBIN';
+    // Prefer explicit immutable per-transfer values over MetricsCollector fallback.
+    final duration = durationText != '--:--'
+        ? durationText
+        : (effectiveMetrics != null
+            ? '${(effectiveMetrics.totalDistributionTimeMillis / 1000).toStringAsFixed(1)}s'
+            : durationText);
+    final speed = (avgSpeedText != '0.00 MB/s' && avgSpeedText != '0.0 MB/s')
+        ? avgSpeedText
+        : (effectiveMetrics != null
+            ? '${effectiveMetrics.aggregateThroughputMbps.toStringAsFixed(2)} Mbps'
+            : avgSpeedText);
+    final rawScheduler = (schedulerMode != null && schedulerMode!.trim().isNotEmpty)
+        ? schedulerMode!.trim()
+        : effectiveMetrics?.schedulerMode;
+    final scheduler = (rawScheduler != null && rawScheduler.trim().isNotEmpty)
+        ? rawScheduler.toUpperCase()
+        : 'UNKNOWN';
     final networkMode = effectiveMetrics?.networkMode.toUpperCase() ?? 'WIFI';
-    final chunks = effectiveMetrics?.chunkCount.toString() ?? '4,608';
-    final retries = effectiveMetrics?.retransmissionCount.toString() ?? '0';
+    final chunks = chunkCount != null
+        ? chunkCount.toString()
+        : (effectiveMetrics?.chunkCount.toString() ?? '0');
+    final retries = retryCount != null
+        ? retryCount.toString()
+        : (effectiveMetrics?.retransmissionCount.toString() ?? '0');
     final ttfb = effectiveMetrics != null && effectiveMetrics.avgTimeToFirstByteMillis > 0
         ? '${effectiveMetrics.avgTimeToFirstByteMillis.toStringAsFixed(0)} ms'
         : 'N/A';

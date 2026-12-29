@@ -64,11 +64,15 @@ class TransferEngine {
   final WebSocketService? webSocketService;
   final int concurrentWorkers;
   final ChunkScheduler scheduler;
+  final String? configuredSchedulerMode;
   final String localPeerId;
   final String coordinatorPeerId;
   final String networkMode;
   final bool notifyCompletionOnFinish;
   final bool allowLegacyFallback;
+  late final String _instantiatedSchedulerMode;
+  final String _schedulerFallbackReason;
+  int _schedulerSelectionCount = 0;
 
   late final ReservationManager _reservationManager;
   late final ChunkWriterSession _writerSession;
@@ -122,9 +126,13 @@ class TransferEngine {
     this.notifyCompletionOnFinish = true,
     this.allowLegacyFallback = false,
     ChunkScheduler? scheduler,
+    this.configuredSchedulerMode,
     HostRecoveryCoordinator? recoveryCoordinator,
     ManifestReplicationService? manifestReplicationService,
-  }) : scheduler = scheduler ?? RoundRobinScheduler() {
+  })  : scheduler = scheduler ?? RoundRobinScheduler(),
+        _schedulerFallbackReason =
+            scheduler == null ? 'default_constructor_round_robin' : 'none' {
+    _instantiatedSchedulerMode = _canonicalSchedulerMode(this.scheduler);
     _reservationManager = ReservationManager();
     _writerSession = ChunkWriterSession(
       file: destinationFile,
@@ -148,8 +156,19 @@ class TransferEngine {
   TransferStatus get status => _status;
   bool get isPreviewReady => _isPreviewReady;
   ChunkScheduler get activeScheduler => scheduler;
+  String get instantiatedSchedulerMode => _instantiatedSchedulerMode;
+  String get schedulerFallbackReason => _schedulerFallbackReason;
+  int get schedulerSelectionCount => _schedulerSelectionCount;
   Map<String, int> get peerChunkContributions =>
       Map.unmodifiable(_peerChunkContributions);
+
+  static String _canonicalSchedulerMode(ChunkScheduler s) {
+    final name = s.runtimeType.toString();
+    if (name == 'UCB1AdaptiveScheduler') return 'ucb1-adaptive';
+    if (name == 'SequentialPriorityScheduler') return 'sequential-priority';
+    if (name == 'RoundRobinScheduler') return 'round-robin';
+    return name.replaceAll('Scheduler', '').toLowerCase();
+  }
 
   double get progressPercent => manifest.fileSize > 0
       ? (_bytesTransferred / manifest.fileSize) * 100.0
@@ -165,11 +184,15 @@ class TransferEngine {
     _completionCompleter = Completer<bool>();
     _transferStopwatch.start();
 
-    // Map scheduler runtime type to human-readable mode
-    final schedulerName = scheduler.runtimeType
-        .toString()
-        .replaceAll('Scheduler', '')
-        .toLowerCase();
+    // Use canonical instantiated scheduler mode name
+    final schedulerName = _instantiatedSchedulerMode;
+    debugPrint(
+      '[SCHEDULER_CONFIG] init transferId=${manifest.fileId} '
+      'configuredScheduler=${configuredSchedulerMode ?? schedulerName} '
+      'instantiatedScheduler=$schedulerName '
+      'selectionCount=$_schedulerSelectionCount '
+      'fallbackReason=$_schedulerFallbackReason',
+    );
 
     // Initialize metrics recording
     _metricsCollector.startTransfer(
@@ -307,6 +330,7 @@ class TransferEngine {
     if (decision == null) {
       return null;
     }
+    _schedulerSelectionCount++;
 
     final targetChunkId = decision.chunkId;
     // Map back to the original PeerInfo instance in eligibleCandidates
@@ -580,6 +604,13 @@ class TransferEngine {
     // All 3 tiers verified successfully!
     await ChunkPersistenceManager().deleteCheckpoint(manifest.fileId);
     _status = TransferStatus.completed;
+    debugPrint(
+      '[SCHEDULER_CONFIG] complete transferId=${manifest.fileId} '
+      'configuredScheduler=${configuredSchedulerMode ?? _instantiatedSchedulerMode} '
+      'instantiatedScheduler=$_instantiatedSchedulerMode '
+      'selectionCount=$_schedulerSelectionCount '
+      'fallbackReason=$_schedulerFallbackReason',
+    );
     await _metricsCollector.finalizeTransfer();
 
     try {

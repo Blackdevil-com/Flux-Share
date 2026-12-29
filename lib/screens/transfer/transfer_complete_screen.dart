@@ -16,15 +16,17 @@ class TransferCompleteScreen extends StatefulWidget {
   final String avgSpeedText;
   final int chunkCount;
   final int retryCount;
+  final String? schedulerMode;
 
   const TransferCompleteScreen({
     super.key,
     this.fileInfo,
     this.receiversCount = 1,
     this.durationText = '--:--',
-    this.avgSpeedText = '0.0 MB/s',
+    this.avgSpeedText = '0.00 MB/s',
     this.chunkCount = 0,
     this.retryCount = 0,
+    this.schedulerMode,
   });
 
   @override
@@ -407,6 +409,9 @@ class _TransferCompleteScreenState extends State<TransferCompleteScreen> {
                         durationText: widget.durationText,
                         avgSpeedText: widget.avgSpeedText,
                         receiversCount: widget.receiversCount,
+                        schedulerMode: widget.schedulerMode,
+                        chunkCount: widget.chunkCount > 0 ? widget.chunkCount : null,
+                        retryCount: widget.retryCount,
                       ),
                     ),
                   );

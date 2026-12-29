@@ -511,3 +511,26 @@ Tests:
 - Large-file matrix test (100-850 MB): 9/9 runs passed with SHA-256 verification.
 - Focused regression suites (6 files): 27/27 passed.
 Status: DONE (pending live physical-device re-test with freshly built binaries).
+
+Iteration 30 — Sender Statistics Monotonic Clock & Immutable Scheduler Identity
+Branch: fix/ucb1-and-sender-pause
+Base: 60a7a70cfb32851959fc773d516ab1ac02bb783f
+Files modified:
+- lib/transfer/transfer_engine.dart
+- lib/transfer/batch_transfer_coordinator.dart
+- lib/transfer/transfer_session_manager.dart
+- lib/screens/transfer/transfer_progress_screen.dart
+- lib/screens/transfer/transfer_complete_screen.dart
+- lib/screens/transfer/transfer_details_screen.dart
+- lib/screens/history/history_screen.dart
+- lib/screens/transfers/transfers_screen.dart
+- test/scheduler_config_and_sender_stats_test.dart
+- test/ucb1_pause_and_statistics_regression_test.dart
+- docs/SENDER_STATISTICS_AND_SCHEDULER_CONFIGURATION_FIX_REPORT.md
+- docs/ralph/progress.txt
+Summary:
+- Added monotonic Stopwatch elapsed tracking and 2-decimal MB/s formatting across BatchTransferCoordinator, TransferSessionManager, and TransferProgressScreen while preserving receiver-side statistics.
+- Added [SCHEDULER_CONFIG] structured logging and selection counter in TransferEngine with canonical mode names ('ucb1-adaptive', 'sequential-priority', 'round-robin') and explicit default_constructor_round_robin fallback reporting.
+- Propagated immutable schedulerMode from TransferEngine -> BatchTransferCoordinator -> TRANSFER_COMPLETED & Transfer.chunkStats -> TransferSessionManager -> TransferProgressScreen -> TransferCompleteScreen -> TransferDetailsScreen / HistoryScreen / TransfersScreen.
+- Fixed TransferDetailsScreen to match MetricsCollector history by fileId (instead of blindly reading .last), prefer explicit immutable props, and display 'UNKNOWN' instead of silently defaulting to 'ROUND-ROBIN'.
+Status: DONE (pending final build/test notification and live physical-device re-test).
