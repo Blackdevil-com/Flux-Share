@@ -340,3 +340,18 @@ Files Modified:
 Summary: Made AppSettings.deviceName authoritative in ReceiveFileScreen (_joinRoom and _joinRoomDirect) so custom names like "Ken" always propagate into localServer.localDeviceName, RECEIVER_JOINED, and RECEIVER_READY without being overwritten by OS names or generic placeholders. Added blank-name guard on AppSettings.init() and @visibleForTesting resetForTesting({File? settingsFile}).
 Tests: 16/16 focused tests passed (custom_device_name_propagation_test, app_settings_test, receiver_device_identity_test). Full suite, analyzer, Android & Windows builds run prior to commit.
 Status: DONE (pending physical Android APK reinstall for live cross-device verification).
+
+---
+Iteration: 19
+Task: PHASE-10-UCB1-ADAPTIVE-SCHEDULER
+Branch: feature/adaptive-ucb1
+Base Commit: deea2fe2d5b4d93d29fed70fcfcf2ef717178fb1
+Files Created:
+- docs/UCB1_ADAPTIVE_SCHEDULER_REPORT.md
+Files Modified:
+- lib/scheduler/ucb1_adaptive_scheduler.dart
+- test/ucb1_adaptive_scheduler_test.dart
+- docs/IMPLEMENTATION_AUDIT.md
+- docs/EXPERIMENTAL_EVALUATION.md
+Summary: Upgraded UCB1AdaptiveScheduler to Discounted-UCB1 with adaptive throughput normalization (1.0 MB/s floor, relaxing peak ceiling), EMA throughput tracking, differentiated recoverable failure penalties (TransferFailureKind), and standardized exploration constant sqrt(2) (1.41421356) across implementation and docs. Preserved uncommitted DEVICE_IDENTITY diagnostics and generated files untouched.
+Status: DONE (verified locally; pending physical-device multi-peer benchmark).

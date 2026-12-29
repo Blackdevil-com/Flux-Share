@@ -33,15 +33,16 @@ The evaluation strictly compares four algorithmic strategies implemented in the 
 - **Optimization Target:** Minimizes **Time-to-Preview Readiness** ($T_{\text{preview}}$), enabling immediate streaming or progressive media playback while remaining chunks download in the background.
 
 ### 4. UCB1 Adaptive Multi-Armed Bandit Scheduling (`UCB1Adaptive`)
-- **Mechanism:** Treats candidate peers as arms in a stochastic multi-armed bandit. For each chunk $c \in \text{Missing}$, candidate peers $p \in \text{Possessors}(c)$ are scored according to:
-  $$\text{Score}(p) = \hat{\mu}_p + C \cdot \sqrt{\frac{2 \ln N_{\text{total}}}{n_p}}$$
+- **Mechanism:** Treats candidate peers as arms in a non-stationary multi-armed bandit (Discounted-UCB1). For each chunk $c \in \text{Missing}$, candidate peers $p \in \text{Possessors}(c)$ are scored according to:
+  $$\text{Score}(p) = \hat{\mu}_{p,\text{disc}} + c \cdot \sqrt{\frac{\ln N_{\text{eff}}}{n_{p,\text{eff}}}}$$
   where:
-  - $\hat{\mu}_p = \frac{\text{Bytes}(p)}{\text{Seconds}(p)} \cdot 10^{-6}$ (observed empirical throughput in MB/s).
-  - $n_p$ is the number of completed chunks downloaded from peer $p$.
-  - $N_{\text{total}} = \sum_{p'} n_{p'}$ is the total chunk count across all peers.
-  - $C = 2.0$ (exploration exploitation balance constant).
-  - Unsampled peers ($n_p = 0$) receive $\text{Score} = +\infty$ to ensure initial round-robin exploration.
-  - Failed chunk downloads incur an additive throughput penalty ($\hat{\mu}_p \leftarrow \max(0.01, \hat{\mu}_p \times 0.5)$).
+  - $\hat{\mu}_{p,\text{disc}}$ is the exponentially discounted mean normalized throughput reward for peer $p$ (`discountFactor = 0.9`).
+  - Throughput is normalized adaptively against `max(1.0 MB/s, observedPeakThroughputMbPerSec)` so both slow and fast networks (>40 MB/s) retain meaningful reward separation.
+  - $n_{p,\text{eff}}$ is the discounted effective observation count for peer $p$.
+  - $N_{\text{eff}} = \sum_{p'} n_{p',\text{eff}}$ is the discounted effective total observation count.
+  - $c = \sqrt{2} \approx 1.41421356$ (authoritative exploration constant for rewards bounded in $[0, 1]$, Auer et al. 2002).
+  - Unsampled peers ($n_p = 0$) receive $\text{Score} = +\infty$ to ensure initial exploration.
+  - Failed chunk downloads incur differentiated, recoverable penalties based on failure kind (`missingChunk`: `-0.10`, `timeout`: `-0.15`, `connectionFailure`: `-0.25`, `peerDisconnected`: `-0.35`, `hashMismatch`: `-0.50`).
 
 ---
 

@@ -106,7 +106,7 @@ Prior to fixes, `flutter analyze` reported **136 issues** and `flutter test` fai
   - Seamless fallback to cooperative chunk scheduling when priority chunks are unavailable or in flight.
   - Preview-readiness tracking emitted via `TransferProgressEvent.isPreviewReady` and `previewReadyStream`.
 - [x] **Phase S2 (UCB1 Adaptive Scheduler):**
-  - Implemented `UCB1AdaptiveScheduler` (`lib/scheduler/ucb1_adaptive_scheduler.dart`) using multi-armed bandit algorithm with exploration constant $c = 1.0$ and throughput normalization.
+  - Implemented `UCB1AdaptiveScheduler` (`lib/scheduler/ucb1_adaptive_scheduler.dart`) using Discounted-UCB1 with authoritative exploration constant $c = \sqrt{2} \approx 1.41421356$, global discounting, adaptive throughput normalization, and differentiated failure penalties.
   - Infinite initial score exploration for unseen peers, dynamic reward decay on failure, and peer routing adaptation based on real-time empirical throughput.
 - [x] **Phase D (System Differentiators & UI Integration):**
   - **D1:** Hotspot Direct Connect dialog with manual IP/Port input (`192.168.43.1:8080`) in `ReceiveFileScreen` and Host IP display on `SendFileScreen` Room PIN card.
