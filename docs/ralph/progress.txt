@@ -439,3 +439,16 @@ Files Modified:
 Summary: Fixed false sender "Transfer Complete" and premature LocalServer.clearBatch() -> HTTP 404: No active batch by resetting receiver progress/bytes to 0 on TransferSessionManager.startHostSession() (preventing stale 100% inheritance across batches) and requiring confirmed bytes >= totalBytes before declaring completion. Zero 150 MB threshold exists in source. Left Protocol v1, LocalServer (with uncommitted DEVICE_IDENTITY logs), schedulers, AIMD, and UI untouched.
 Tests: 25/25 focused 404/batch/sync tests passed; 384/384 full serial suite passed (exit code 0); flutter analyze: 0 errors, 1 existing warning, 70 infos; Android debug (4.0s) & release (4.1s, 22.8MB) APKs + Windows debug (13.8s) & release (36.2s) exes succeeded; pubspec.lock unchanged.
 Status: DONE (verified locally; pending live 808.4 MB Windows <-> Android re-test).
+
+---
+Iteration: 26
+Task: FIX-ORDER-DEPENDENT-ACCEPT-404
+Branch: fix/order-dependent-accept-404
+Base Commit: 4df3721de7d46d8e328a8dd4cd0d4bbf783c6fbe
+Files Created:
+- lib/transfer/transfer_start_gate.dart
+- test/transfer_acceptance_ordering_test.dart
+- docs/TRANSFER_ACCEPTANCE_ORDERING_FIX_REPORT.md
+Summary: Introduced TransferStartGate (order-independent Accept vs Start Transfer single-flight state gate, sessionId validation, idempotency, releaseStartLockOnFailure, and GET /manifests HTTP batch-readiness verification with zero sleeps or blind retries). Preserved all uncommitted DEVICE_IDENTITY diagnostics (including ReceiveFileScreen) and generated files untouched.
+Tests: 9/9 focused ordering+404 tests passed; 389/390 full serial suite (1 pre-existing WS relay flake in cooperative_forwarding_test passed 2/2 on isolated re-run); flutter analyze: 0 errors, 1 existing warning, 70 infos; Android debug (4.7s) & release (2.9s, 22.8MB) APKs + Windows debug (10.1s) & release (11.1s) exes succeeded; pubspec.lock unchanged.
+Status: DONE (TransferStartGate verified locally; ReceiveFileScreen wiring deferred until uncommitted DEVICE_IDENTITY logs are resolved).
