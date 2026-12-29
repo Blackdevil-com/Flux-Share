@@ -1,7 +1,8 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import '../platform/platform_adapters.dart';
+import '../platform/platform_capabilities.dart';
 
 /// Service for monitoring storage footprint, available destination space,
 /// and safe temporary file lifecycle management.
@@ -11,11 +12,52 @@ class StorageDiagnosticsService {
   factory StorageDiagnosticsService() => _instance;
   StorageDiagnosticsService._internal();
 
-  static const MethodChannel _channel =
-      MethodChannel('com.example.fluxshare/background_service');
+  StorageDiagnosticsAdapter _adapter =
+      PlatformAdapterFactory.createStorageDiagnosticsAdapter();
+
+  /// Active platform storage diagnostics adapter.
+  StorageDiagnosticsAdapter get adapter => _adapter;
+
+  @visibleForTesting
+  set adapter(StorageDiagnosticsAdapter value) => _adapter = value;
+
+  @visibleForTesting
+  void resetAdapterForTesting() {
+    _adapter = PlatformAdapterFactory.createStorageDiagnosticsAdapter();
+    customAvailableStorageHandler = null;
+  }
 
   @visibleForTesting
   static Future<int> Function(String path)? customAvailableStorageHandler;
+
+  /// Whether free disk-space inspection is supported on the current platform.
+  bool get supportsAvailableSpaceQuery =>
+      customAvailableStorageHandler != null ||
+      _adapter.supportsAvailableSpaceQuery;
+
+  /// Explicit capability-aware storage availability query distinguishing
+  /// `supported(bytes)`, `unsupported(reason)`, and operational `failed`.
+  Future<CapabilityResult<int>> checkAvailableStorage(String path) async {
+    if (customAvailableStorageHandler != null) {
+      try {
+        final value = await customAvailableStorageHandler!(path);
+        return CapabilityResult.supported(value);
+      } catch (e) {
+        return CapabilityResult.failed(
+          'Custom storage availability handler failed: $e',
+          error: e,
+        );
+      }
+    }
+
+    final result = await _adapter.getAvailableStorageBytes(path);
+    if (result.isUnsupported) {
+      debugPrint('[FluxShare-Storage] ${result.message}');
+    } else if (result.isFailed) {
+      debugPrint('[FluxShare-Storage] ${result.message}');
+    }
+    return result;
+  }
 
   final Set<String> _activeTempFiles = {};
   int _totalBytesCopiedToTemp = 0;
@@ -29,13 +71,15 @@ class StorageDiagnosticsService {
   void registerTempFile(String path, int sizeBytes) {
     _activeTempFiles.add(path);
     _totalBytesCopiedToTemp += sizeBytes;
-    debugPrint('[FluxShare-Storage] Registered managed temp file: $path ($sizeBytes bytes)');
+    debugPrint(
+        '[FluxShare-Storage] Registered managed temp file: $path ($sizeBytes bytes)');
   }
 
   /// Marks an existing temporary file as reused to avoid copying duplicate bytes.
   void markTempFileReused(String path) {
     _totalTempFilesReused++;
-    debugPrint('[FluxShare-Storage] Reused existing temp file without copying: $path');
+    debugPrint(
+        '[FluxShare-Storage] Reused existing temp file without copying: $path');
   }
 
   /// Unregisters and safely deletes an owned temporary file.
@@ -45,7 +89,8 @@ class StorageDiagnosticsService {
       final file = File(path);
       if (await file.exists()) {
         await file.delete();
-        debugPrint('[FluxShare-Storage] Released and deleted managed temp file: $path');
+        debugPrint(
+            '[FluxShare-Storage] Released and deleted managed temp file: $path');
       }
     } catch (e) {
       debugPrint('[FluxShare-Storage] Error deleting temp file $path: $e');
@@ -54,22 +99,8 @@ class StorageDiagnosticsService {
 
   /// Queries real operating-system available storage bytes for the given target path.
   Future<int?> getAvailableStorageBytes(String path) async {
-    if (customAvailableStorageHandler != null) {
-      return customAvailableStorageHandler!(path);
-    }
-
-    if (Platform.isAndroid) {
-      try {
-        final result = await _channel.invokeMethod<int>(
-          'getAvailableStorageBytes',
-          {'path': path},
-        );
-        return result;
-      } catch (e) {
-        debugPrint('[FluxShare-Storage] Native StatFs call error: $e');
-      }
-    }
-    return null;
+    final result = await checkAvailableStorage(path);
+    return result.isSupported ? result.value : null;
   }
 
   /// Calculates total size in bytes of files in the given directory matching optional prefix.
@@ -80,7 +111,8 @@ class StorageDiagnosticsService {
     if (!await dir.exists()) return 0;
     int total = 0;
     try {
-      await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      await for (final entity
+          in dir.list(recursive: true, followLinks: false)) {
         if (entity is File) {
           if (prefix != null &&
               !entity.uri.pathSegments.last.startsWith(prefix)) {
@@ -95,15 +127,19 @@ class StorageDiagnosticsService {
     return total;
   }
 
-  void registerManagedTempFile(String path, [int sizeBytes = 0]) => registerTempFile(path, sizeBytes);
+  void registerManagedTempFile(String path, [int sizeBytes = 0]) =>
+      registerTempFile(path, sizeBytes);
 
   bool isManagedTempFile(String path) =>
       _activeTempFiles.contains(path) ||
       path.contains('fluxshare_tmp_') ||
       path.contains('fs_managed_');
 
-  Future<int> cleanupManagedTempFiles({Directory? customTempDir, Duration? olderThan}) =>
-      cleanStaleManagedTempFiles(targetDir: customTempDir, maxAge: olderThan ?? const Duration(hours: 24));
+  Future<int> cleanupManagedTempFiles(
+          {Directory? customTempDir, Duration? olderThan}) =>
+      cleanStaleManagedTempFiles(
+          targetDir: customTempDir,
+          maxAge: olderThan ?? const Duration(hours: 24));
 
   Future<bool> checkSufficientStorage({
     required int totalBytes,
@@ -140,7 +176,8 @@ class StorageDiagnosticsService {
                 final size = stat.size;
                 await entity.delete();
                 bytesFreed += size;
-                debugPrint('[FluxShare-Storage] Cleaned stale temp file: ${entity.path} ($size bytes)');
+                debugPrint(
+                    '[FluxShare-Storage] Cleaned stale temp file: ${entity.path} ($size bytes)');
               }
             } catch (_) {}
           }
