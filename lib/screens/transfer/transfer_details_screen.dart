@@ -28,8 +28,8 @@ class TransferDetailsScreen extends StatelessWidget {
   const TransferDetailsScreen({
     super.key,
     this.fileInfo,
-    this.durationText = '01:52',
-    this.avgSpeedText = '42 MB/s',
+    this.durationText = '--:--',
+    this.avgSpeedText = '0.0 MB/s',
     this.receiversCount = 3,
     this.metrics,
   });

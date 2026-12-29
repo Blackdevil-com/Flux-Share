@@ -35,6 +35,8 @@ class TransferProgressSnapshot {
   final List<ConnectedReceiver> connectedReceivers;
   final String? errorMessage;
   final bool isPreviewReady;
+  final int elapsedSeconds;
+  final double averageSpeedMbPerSec;
 
   const TransferProgressSnapshot({
     required this.sessionId,
@@ -54,6 +56,8 @@ class TransferProgressSnapshot {
     this.connectedReceivers = const [],
     this.errorMessage,
     this.isPreviewReady = false,
+    this.elapsedSeconds = 0,
+    this.averageSpeedMbPerSec = 0.0,
   });
 
   bool get isCompleted => status == TransferStatus.completed;
@@ -66,6 +70,52 @@ class TransferProgressSnapshot {
           r.status != ReceiverStatus.disconnected &&
           r.status != ReceiverStatus.failed)
       .length;
+
+  /// Formats a duration in seconds as `MM:SS` (or `H:MM:SS` for >= 1 hour).
+  static String formatDurationSeconds(int seconds) {
+    final safeSeconds = seconds < 0 ? 0 : seconds;
+    final hours = safeSeconds ~/ 3600;
+    final mins = ((safeSeconds % 3600) ~/ 60).toString().padLeft(2, '0');
+    final secs = (safeSeconds % 60).toString().padLeft(2, '0');
+    if (hours > 0) {
+      return '$hours:$mins:$secs';
+    }
+    return '$mins:$secs';
+  }
+
+  /// Computes average throughput in MB/s guarded against zero-duration division.
+  static double computeAverageSpeedMbPerSec({
+    required int totalBytes,
+    required Duration elapsed,
+    double fallbackSpeedMbPerSec = 0.0,
+  }) {
+    if (totalBytes <= 0) return 0.0;
+    final elapsedUs = elapsed.inMicroseconds;
+    if (elapsedUs <= 0) {
+      return fallbackSpeedMbPerSec.isFinite && fallbackSpeedMbPerSec > 0.0
+          ? fallbackSpeedMbPerSec
+          : 0.0;
+    }
+    final speed = (totalBytes / (1024 * 1024)) / (elapsedUs / 1000000.0);
+    if (!speed.isFinite || speed < 0.0) {
+      return fallbackSpeedMbPerSec.isFinite && fallbackSpeedMbPerSec > 0.0
+          ? fallbackSpeedMbPerSec
+          : 0.0;
+    }
+    return speed;
+  }
+
+  String get formattedDuration => formatDurationSeconds(elapsedSeconds);
+
+  String get formattedAverageSpeed {
+    final safeSpeed = averageSpeedMbPerSec.isFinite && averageSpeedMbPerSec > 0
+        ? averageSpeedMbPerSec
+        : (speedMbPerSec.isFinite && speedMbPerSec > 0 ? speedMbPerSec : 0.0);
+    if (safeSpeed > 0.0) {
+      return '${safeSpeed.toStringAsFixed(1)} MB/s';
+    }
+    return '0.0 MB/s';
+  }
 
   String get formattedRemainingTime {
     if (isPaused) return 'Paused';
@@ -116,6 +166,18 @@ class TransferSessionManager {
   double _lastEffectiveSpeed = 0.0;
   DateTime? _lastHostSnapshotTime;
   int _lastHostBytesTransferred = 0;
+  DateTime? _sessionStartedAt;
+  DateTime? _pausedAt;
+  Duration _totalPausedDuration = Duration.zero;
+  DateTime? _sessionCompletedAt;
+
+  Duration _activeElapsedDuration([DateTime? now]) {
+    final started = _sessionStartedAt;
+    if (started == null) return Duration.zero;
+    final end = _sessionCompletedAt ?? _pausedAt ?? (now ?? DateTime.now());
+    final raw = end.difference(started) - _totalPausedDuration;
+    return raw.isNegative ? Duration.zero : raw;
+  }
 
   TransferSessionManager._internal() {
     BackgroundTransferService.instance.addCancelListener(() {
@@ -180,6 +242,10 @@ class TransferSessionManager {
     _lastHostBytesTransferred = 0;
     _lastEffectiveSpeed = 0.0;
     _displayedProgressPercent = 0.0;
+    _sessionStartedAt = DateTime.now();
+    _pausedAt = null;
+    _totalPausedDuration = Duration.zero;
+    _sessionCompletedAt = null;
     for (final r in receivers) {
       _hostReceiverProgress[r.id] = 0.0;
       _hostReceiverBytes[r.id] = 0;
@@ -254,6 +320,11 @@ class TransferSessionManager {
     _cleanExistingSession();
 
     _isHost = false;
+    _isPaused = false;
+    _sessionStartedAt = DateTime.now();
+    _pausedAt = null;
+    _totalPausedDuration = Duration.zero;
+    _sessionCompletedAt = null;
     _activeCoordinator = coordinator;
     _activeBatchManifest = batchManifest;
     _activeFileInfo =
@@ -300,6 +371,11 @@ class TransferSessionManager {
     _cleanExistingSession();
 
     _isHost = false;
+    _isPaused = false;
+    _sessionStartedAt = DateTime.now();
+    _pausedAt = null;
+    _totalPausedDuration = Duration.zero;
+    _sessionCompletedAt = null;
     _activeSingleEngine = engine;
     _activeManifest = manifest;
     _activeFileInfo = fileInfo;
@@ -358,6 +434,18 @@ class TransferSessionManager {
           (remainingBytes / (event.overallSpeedMbPerSec * 1024 * 1024)).ceil();
     }
 
+    if (event.isCompleted && _sessionCompletedAt == null) {
+      _sessionCompletedAt = DateTime.now();
+    }
+    final activeElapsed = _activeElapsedDuration();
+    final avgSpeed = TransferProgressSnapshot.computeAverageSpeedMbPerSec(
+      totalBytes: event.totalBytesTransferred > 0
+          ? event.totalBytesTransferred
+          : event.totalBytes,
+      elapsed: activeElapsed,
+      fallbackSpeedMbPerSec: event.overallSpeedMbPerSec,
+    );
+
     _currentSnapshot = TransferProgressSnapshot(
       sessionId: event.batchId,
       isHost: false,
@@ -373,6 +461,8 @@ class TransferSessionManager {
       items: event.items,
       peerChunkContributions: peerContributions,
       isPreviewReady: activeItem.engine?.isPreviewReady ?? false,
+      elapsedSeconds: activeElapsed.inSeconds,
+      averageSpeedMbPerSec: avgSpeed,
     );
     _emitSnapshot();
 
@@ -396,6 +486,19 @@ class TransferSessionManager {
   }
 
   void _handleSingleEngineEvent(TransferProgressEvent event) {
+    if (event.status == TransferStatus.completed &&
+        _sessionCompletedAt == null) {
+      _sessionCompletedAt = DateTime.now();
+    }
+    final activeElapsed = _activeElapsedDuration();
+    final avgSpeed = TransferProgressSnapshot.computeAverageSpeedMbPerSec(
+      totalBytes: event.bytesTransferred > 0
+          ? event.bytesTransferred
+          : event.totalBytes,
+      elapsed: activeElapsed,
+      fallbackSpeedMbPerSec: event.speedMbPerSec,
+    );
+
     _currentSnapshot = TransferProgressSnapshot(
       sessionId: event.transferId,
       isHost: false,
@@ -411,6 +514,8 @@ class TransferSessionManager {
       errorMessage: event.errorMessage,
       peerChunkContributions: _activeSingleEngine?.peerChunkContributions ?? {},
       isPreviewReady: event.isPreviewReady,
+      elapsedSeconds: activeElapsed.inSeconds,
+      averageSpeedMbPerSec: avgSpeed,
     );
     _emitSnapshot();
 
@@ -537,13 +642,28 @@ class TransferSessionManager {
       }
       _updateHostSnapshot();
     } else if (type == WsEventTypes.transferPaused) {
+      // Ignore self-echoes originating from the local host server.
+      if (_activeServer != null &&
+          msg['peerId'] == _activeServer!.localPeerId) {
+        return;
+      }
       if (!_isPaused) {
         _isPaused = true;
+        _pausedAt ??= DateTime.now();
         _updateHostSnapshot();
       }
     } else if (type == WsEventTypes.transferResumed) {
+      // Ignore self-echoes originating from the local host server.
+      if (_activeServer != null &&
+          msg['peerId'] == _activeServer!.localPeerId) {
+        return;
+      }
       if (_isPaused) {
         _isPaused = false;
+        if (_pausedAt != null) {
+          _totalPausedDuration += DateTime.now().difference(_pausedAt!);
+          _pausedAt = null;
+        }
         _updateHostSnapshot();
       }
     } else if (type == 'RECEIVER_FAILED') {
@@ -656,6 +776,11 @@ class TransferSessionManager {
     if (isAllCompleted) {
       if (_hostCompletedEmitted) return;
       _hostCompletedEmitted = true;
+      _sessionCompletedAt ??= DateTime.now();
+      if (_pausedAt != null) {
+        _totalPausedDuration += _sessionCompletedAt!.difference(_pausedAt!);
+        _pausedAt = null;
+      }
       effectiveSpeed = 0.0;
       final sId = _activeSessionId;
       final bId = _activeBatchManifest?.batchId;
@@ -692,6 +817,18 @@ class TransferSessionManager {
           _hostReceiverCompletedCount.values.reduce(min).clamp(0, totalFiles);
     }
 
+    final activeElapsed = _activeElapsedDuration(now);
+    final avgSpeedBytes = isAllCompleted
+        ? totalBytes
+        : (totalBytesDelivered > 0 ? bytesTransferred : 0);
+    final averageSpeedMbPerSec =
+        TransferProgressSnapshot.computeAverageSpeedMbPerSec(
+      totalBytes: isAllCompleted ? totalBytes : avgSpeedBytes,
+      elapsed: activeElapsed,
+      fallbackSpeedMbPerSec:
+          _lastEffectiveSpeed > 0 ? _lastEffectiveSpeed : effectiveSpeed,
+    );
+
     _currentSnapshot = TransferProgressSnapshot(
       sessionId: _activeBatchManifest!.batchId,
       isHost: true,
@@ -712,6 +849,8 @@ class TransferSessionManager {
       currentFileName: _activeFileInfo?.name ?? '',
       receiverProgressMap: Map.unmodifiable(_hostReceiverProgress),
       connectedReceivers: _activeServer?.connectedReceivers ?? [],
+      elapsedSeconds: activeElapsed.inSeconds,
+      averageSpeedMbPerSec: averageSpeedMbPerSec,
     );
     _emitSnapshot();
 
@@ -740,6 +879,7 @@ class TransferSessionManager {
   void pause() {
     if (_isPaused) return;
     _isPaused = true;
+    _pausedAt ??= DateTime.now();
     if (_activeCoordinator != null) {
       _activeCoordinator!.pause();
     } else if (_activeSingleEngine != null) {
@@ -766,6 +906,10 @@ class TransferSessionManager {
   void resume() {
     if (!_isPaused) return;
     _isPaused = false;
+    if (_pausedAt != null) {
+      _totalPausedDuration += DateTime.now().difference(_pausedAt!);
+      _pausedAt = null;
+    }
     if (_activeCoordinator != null) {
       _activeCoordinator!.resume();
     } else if (_activeSingleEngine != null) {
@@ -866,6 +1010,10 @@ class TransferSessionManager {
     _lastHostBytesTransferred = 0;
     _lastEffectiveSpeed = 0.0;
     _displayedProgressPercent = 0.0;
+    _sessionStartedAt = null;
+    _pausedAt = null;
+    _totalPausedDuration = Duration.zero;
+    _sessionCompletedAt = null;
     _hostCompletedEmitted = false;
     if (_activeServer != null) {
       _activeServer!.removeControlListener(_handleHostControlMessage);

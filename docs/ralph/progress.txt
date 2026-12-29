@@ -468,3 +468,26 @@ Files Modified:
 Summary: Confirmed UCB1 itself does not cause HTTP 404 (exposes the pre-existing Accept/Start race fixed by TransferStartGate/4df3721). Fixed sender-side pause/resume end-to-end by tracking _isPaused in TransferSessionManager, broadcasting session-scoped TRANSFER_PAUSED/TRANSFER_RESUMED over WebSocket, honoring them in TransferEngine.handleSwarmControlMessage(notifyRemote: false), and preserving Paused status across progress updates. Zero Protocol v1 breaking changes; preserved all uncommitted DEVICE_IDENTITY diagnostics and generated files.
 Tests: 6/6 new UCB1+pause tests passed; 396/396 full serial suite passed (exit code 0); flutter analyze: 0 errors, 1 existing warning, 70 infos; Android debug (4.6s) & release (3.0s, 22.8MB) APKs + Windows debug (19.4s) & release (43.3s) exes succeeded; pubspec.lock unchanged.
 Status: DONE (verified locally; pending live physical-device test).
+
+Iteration 28 — UCB1 Audit, Sender Pause Hardening & Real Transfer Statistics
+Branch: fix/ucb1-and-sender-pause
+Base: c457883d6ca35541c5fd8f8089727dd310d2e1e6
+Files modified:
+- lib/transfer/transfer_session_manager.dart
+- lib/screens/transfer/transfer_progress_screen.dart
+- lib/screens/transfer/transfer_complete_screen.dart
+- lib/screens/transfer/transfer_details_screen.dart
+- test/ucb1_pause_and_statistics_regression_test.dart
+- docs/UCB1_PAUSE_AND_TRANSFER_STATISTICS_FIX_REPORT.md
+- docs/ralph/progress.txt
+Summary:
+- Audited UCB1 vs Sequential vs RoundRobin transfer paths; confirmed no UCB1-specific bug causes HTTP 404 "No active batch". Loopback parity test verified all three schedulers complete with SHA-256 verification and zero 404s.
+- Hardened sender-side pause/resume: TransferSessionManager ignores self-echoed TRANSFER_PAUSED/TRANSFER_RESUMED from localPeerId, pauses/resumes the active duration clock alongside _isPaused, and TransferProgressScreen drives pause/resume from TransferSessionManager.instance.isPaused.
+- Fixed completion statistics: replaced hardcoded mock defaults ('01:52', '42 MB/s', chunkCount=42) in TransferCompleteScreen and ('01:52', '42 MB/s') in TransferDetailsScreen; added active elapsedDuration and averageSpeedMbPerSec (with zero-duration division guard) to TransferProgressSnapshot and wired real durationText, avgSpeedText, and chunkCount through TransferProgressScreen._navigateToComplete().
+Tests:
+- Focused test: test/ucb1_pause_and_statistics_regression_test.dart (6/6 passed).
+- Full serial suite: flutter test --no-pub --reporter compact --concurrency=1 (402/402 passed, exit code 0).
+- Analyzer: flutter analyze --no-pub (0 errors, 71 existing issues baseline).
+- Builds: Android debug APK (4.3s), Android release APK (22.8 MB, 2.6s), Windows debug exe (16.5s), Windows release exe (31.5s) — all succeeded.
+- pubspec.lock: unchanged.
+Status: DONE (pending live physical-device re-test with freshly built binaries).

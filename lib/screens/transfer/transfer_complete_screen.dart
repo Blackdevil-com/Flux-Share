@@ -21,9 +21,9 @@ class TransferCompleteScreen extends StatefulWidget {
     super.key,
     this.fileInfo,
     this.receiversCount = 1,
-    this.durationText = '01:52',
-    this.avgSpeedText = '42 MB/s',
-    this.chunkCount = 42,
+    this.durationText = '--:--',
+    this.avgSpeedText = '0.0 MB/s',
+    this.chunkCount = 0,
     this.retryCount = 0,
   });
 

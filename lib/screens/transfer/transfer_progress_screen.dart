@@ -56,6 +56,11 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
 
   double _progressPercent = 0.0;
   double _speedMbPerSec = 0.0;
+  double _averageSpeedMbPerSec = 0.0;
+  int _elapsedSeconds = 0;
+  DateTime? _localStartedAt;
+  DateTime? _localPausedAt;
+  Duration _localPausedDuration = Duration.zero;
   int _bytesTransferred = 0;
   int _remainingSeconds = 0;
   bool _isPaused = false;
@@ -94,6 +99,7 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
         );
 
     _receiverDevices = widget.receivers ?? [];
+    _localStartedAt = DateTime.now();
 
     final aiService = AIService();
     if (aiService.config.isAiEnabled) {
@@ -112,6 +118,8 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
       final snap = sessionManager.currentSnapshot!;
       _progressPercent = snap.progressPercent;
       _speedMbPerSec = snap.speedMbPerSec;
+      _averageSpeedMbPerSec = snap.averageSpeedMbPerSec;
+      _elapsedSeconds = snap.elapsedSeconds;
       _bytesTransferred = snap.bytesTransferred;
       _remainingSeconds = snap.remainingSeconds;
       _isPaused = snap.isPaused;
@@ -132,6 +140,12 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
         setState(() {
           _progressPercent = snap.progressPercent;
           _speedMbPerSec = snap.speedMbPerSec;
+          if (snap.averageSpeedMbPerSec > 0) {
+            _averageSpeedMbPerSec = snap.averageSpeedMbPerSec;
+          }
+          if (snap.elapsedSeconds > 0 || snap.isCompleted) {
+            _elapsedSeconds = snap.elapsedSeconds;
+          }
           _bytesTransferred = snap.bytesTransferred;
           _remainingSeconds = snap.remainingSeconds;
           _isPaused = snap.isPaused;
@@ -346,7 +360,9 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
       status: TransferStatus.completed,
       progressPercent: 100.0,
       bytesTransferred: _bytesTransferred > 0 ? _bytesTransferred : _file.sizeBytes,
-      transferSpeedMbPerSec: _speedMbPerSec,
+      transferSpeedMbPerSec: _averageSpeedMbPerSec > 0
+          ? _averageSpeedMbPerSec
+          : _speedMbPerSec,
       remainingSeconds: 0,
       timestamp: DateTime.now(),
       receivers: _receiverDevices
@@ -402,25 +418,40 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
   }
 
   void _togglePauseResume() {
-    setState(() {
-      _isPaused = !_isPaused;
-    });
-
     final sessionManager = TransferSessionManager.instance;
     if (sessionManager.hasActiveSession) {
-      if (_isPaused) {
+      final shouldPause = !sessionManager.isPaused;
+      if (shouldPause) {
         sessionManager.pause();
       } else {
         sessionManager.resume();
       }
-    } else if (_activeCoordinator != null) {
-      if (_isPaused) {
+      setState(() {
+        _isPaused = sessionManager.isPaused;
+      });
+      return;
+    }
+
+    final shouldPause = !_isPaused;
+    if (shouldPause) {
+      _localPausedAt ??= DateTime.now();
+    } else if (_localPausedAt != null) {
+      _localPausedDuration += DateTime.now().difference(_localPausedAt!);
+      _localPausedAt = null;
+    }
+
+    setState(() {
+      _isPaused = shouldPause;
+    });
+
+    if (_activeCoordinator != null) {
+      if (shouldPause) {
         _activeCoordinator!.pause();
       } else {
         _activeCoordinator!.resume();
       }
     } else if (widget.engine != null) {
-      if (_isPaused) {
+      if (shouldPause) {
         widget.engine!.pause();
       } else {
         widget.engine!.resume();
@@ -499,15 +530,59 @@ class _TransferProgressScreenState extends State<TransferProgressScreen> {
   void _navigateToComplete() {
     if (!mounted || _hasNavigatedToComplete) return;
     _hasNavigatedToComplete = true;
+
+    final sessionSnap = TransferSessionManager.instance.currentSnapshot;
+    final Duration localElapsed;
+    if (_localStartedAt != null) {
+      final end = _localPausedAt ?? DateTime.now();
+      final raw = end.difference(_localStartedAt!) - _localPausedDuration;
+      localElapsed = raw.isNegative ? Duration.zero : raw;
+    } else {
+      localElapsed = Duration.zero;
+    }
+
+    final int finalElapsedSeconds = (sessionSnap != null &&
+            (sessionSnap.elapsedSeconds > 0 || sessionSnap.isCompleted))
+        ? sessionSnap.elapsedSeconds
+        : (_elapsedSeconds > 0 ? _elapsedSeconds : localElapsed.inSeconds);
+
+    final int totalBytes = sessionSnap != null && sessionSnap.totalBytes > 0
+        ? sessionSnap.totalBytes
+        : (widget.batchManifest?.totalBytes ??
+            (_bytesTransferred > 0 ? _bytesTransferred : _file.sizeBytes));
+
+    double finalAvgSpeed = 0.0;
+    if (sessionSnap != null && sessionSnap.averageSpeedMbPerSec > 0) {
+      finalAvgSpeed = sessionSnap.averageSpeedMbPerSec;
+    } else if (_averageSpeedMbPerSec > 0) {
+      finalAvgSpeed = _averageSpeedMbPerSec;
+    } else if (_speedMbPerSec > 0) {
+      finalAvgSpeed = _speedMbPerSec;
+    } else {
+      finalAvgSpeed = TransferProgressSnapshot.computeAverageSpeedMbPerSec(
+        totalBytes: totalBytes,
+        elapsed: Duration(seconds: finalElapsedSeconds > 0 ? finalElapsedSeconds : 0),
+      );
+    }
+
+    final int totalChunks = widget.batchManifest != null
+        ? widget.batchManifest!.manifests
+            .fold<int>(0, (sum, m) => sum + m.chunkCount)
+        : (widget.manifest?.chunkCount ?? 0);
+
+    final durationText =
+        TransferProgressSnapshot.formatDurationSeconds(finalElapsedSeconds);
+    final avgSpeedText = '${finalAvgSpeed.toStringAsFixed(1)} MB/s';
+
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (context) => TransferCompleteScreen(
           fileInfo: _file,
           receiversCount:
               _receiverDevices.isNotEmpty ? _receiverDevices.length : 1,
-          avgSpeedText: _speedMbPerSec > 0
-              ? '${_speedMbPerSec.toStringAsFixed(1)} MB/s'
-              : 'Completed',
+          durationText: durationText,
+          avgSpeedText: avgSpeedText,
+          chunkCount: totalChunks,
         ),
       ),
     );
