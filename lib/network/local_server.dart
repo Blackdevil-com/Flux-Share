@@ -12,6 +12,7 @@ import '../models/connected_receiver.dart';
 import '../models/device.dart';
 import '../models/manifest.dart';
 import '../models/peer.dart';
+import '../platform/platform_info.dart';
 import '../services/managed_temporary_file_service.dart';
 import 'network_utils.dart';
 
@@ -32,7 +33,7 @@ class LocalServer {
 
   String localPeerId = 'Peer-${DateTime.now().millisecondsSinceEpoch % 10000}';
   String localDeviceName = 'FluxShare Device';
-  String platform = Platform.isAndroid ? 'android' : (Platform.isIOS ? 'ios' : 'unknown');
+  String platform = PlatformInfo.currentPlatformId;
 
   final Map<String, Manifest> _manifests = <String, Manifest>{};
   final Map<String, File> _sourceFiles = <String, File>{};

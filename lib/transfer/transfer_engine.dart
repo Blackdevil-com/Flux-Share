@@ -161,13 +161,20 @@ class TransferEngine {
 
     try {
       // 0. Destination storage pre-check (Part A6)
-      final availableSpace = await StorageDiagnosticsService().getAvailableStorageBytes(destinationFile.parent.path);
-      if (availableSpace != null && availableSpace < manifest.fileSize + (20 * 1024 * 1024)) {
+      final spaceCheck = await StorageDiagnosticsService()
+          .checkAvailableStorage(destinationFile.parent.path);
+      if (spaceCheck.isSupported &&
+          spaceCheck.value != null &&
+          spaceCheck.value! < manifest.fileSize + (20 * 1024 * 1024)) {
         _handleFatalError(
           'Not enough storage space on device. Required: ${manifest.formattedSize}',
           failureReason: TransferFailureReason.diskSpaceInsufficient,
         );
         return false;
+      } else if (spaceCheck.isUnsupported) {
+        debugPrint(
+          '[TransferEngine] Storage pre-check unsupported on this platform: ${spaceCheck.message}',
+        );
       }
 
       // 1. Open writer session & preallocate full size immediately

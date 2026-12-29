@@ -26,6 +26,12 @@ class DeviceListItem extends StatelessWidget {
         return Icons.phone_android_rounded;
       case DevicePlatform.Windows:
         return Icons.laptop_rounded;
+      case DevicePlatform.Linux:
+        return Icons.computer_rounded;
+      case DevicePlatform.macOS:
+        return Icons.laptop_mac_rounded;
+      case DevicePlatform.Unknown:
+        return Icons.devices_other_rounded;
     }
   }
 
@@ -51,7 +57,8 @@ class DeviceListItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: EdgeInsets.only(bottom: isCompact ? AppSpacing.s8 : AppSpacing.s12),
+      margin:
+          EdgeInsets.only(bottom: isCompact ? AppSpacing.s8 : AppSpacing.s12),
       decoration: BoxDecoration(
         color: isSelected ? AppColors.lightGray : AppColors.backgroundWhite,
         borderRadius: AppShapes.cardBorderRadius,
@@ -151,7 +158,8 @@ class DeviceListItem extends StatelessWidget {
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(4.0),
                     ),
-                    side: const BorderSide(color: AppColors.darkGray, width: 1.5),
+                    side:
+                        const BorderSide(color: AppColors.darkGray, width: 1.5),
                   ),
                 ),
               ],
