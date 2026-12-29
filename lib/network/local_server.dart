@@ -14,6 +14,7 @@ import '../models/manifest.dart';
 import '../models/peer.dart';
 import '../platform/platform_info.dart';
 import '../protocol/protocol_constants.dart';
+import '../services/device_identity_service.dart';
 import '../services/managed_temporary_file_service.dart';
 import 'network_utils.dart';
 
@@ -882,17 +883,22 @@ class LocalServer {
               _notifyControlListeners(parsed);
               return;
             } else if (type == 'RECEIVER_JOINED' && peerId != null) {
-              final deviceName = parsed['deviceName'] as String? ?? 'Receiver';
+              final existing = _connectedReceivers[peerId];
+              final deviceName = DeviceIdentityService.mergeDeviceName(
+                incoming: parsed['deviceName'] as String?,
+                existing: existing?.deviceName,
+                fallback: 'Receiver',
+              );
               final platStr = parsed['platform'] as String? ?? '';
-              final receiverIp = parsed['ip'] as String?;
+              final receiverIp = parsed['ip'] as String? ?? existing?.ip;
               _connectedReceivers[peerId] = ConnectedReceiver(
                 peerId: peerId,
                 deviceName: deviceName,
                 platform: DevicePlatform.fromString(platStr),
                 ip: receiverIp,
                 status: ReceiverStatus.connected,
-                progressPercent: 0.0,
-                bytesReceived: 0,
+                progressPercent: existing?.progressPercent ?? 0.0,
+                bytesReceived: existing?.bytesReceived ?? 0,
                 lastSeen: DateTime.now(),
               );
               _connectedReceiversController.add(connectedReceivers);
@@ -905,7 +911,11 @@ class LocalServer {
               }
             } else if (type == 'RECEIVER_READY' && peerId != null) {
               final existing = _connectedReceivers[peerId];
-              final deviceName = parsed['deviceName'] as String? ?? existing?.deviceName ?? 'Receiver';
+              final deviceName = DeviceIdentityService.mergeDeviceName(
+                incoming: parsed['deviceName'] as String?,
+                existing: existing?.deviceName,
+                fallback: 'Receiver',
+              );
               final platStr = parsed['platform'] as String? ?? '';
               final receiverIp = parsed['ip'] as String? ?? existing?.ip;
               _connectedReceivers[peerId] = (existing ?? ConnectedReceiver(
@@ -915,6 +925,8 @@ class LocalServer {
                 ip: receiverIp,
                 lastSeen: DateTime.now(),
               )).copyWith(
+                deviceName: deviceName,
+                ip: receiverIp,
                 status: ReceiverStatus.ready,
                 lastSeen: DateTime.now(),
               );

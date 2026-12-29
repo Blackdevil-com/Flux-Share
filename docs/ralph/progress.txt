@@ -307,3 +307,21 @@ STATUS: AUDIT_COMPLETE_AWAITING_REVIEW
   - `pubspec.lock`: unchanged
 - Remaining:
   - Physical 3-device LAN cooperative forwarding test not yet executed.
+
+[2026-12-29] Iteration 17 — Receiver Device Identity Fix
+- Task ID: IDENTITY-FIX-001
+- Branch: feature/macos-ios-support (base: 586e60f)
+- Files created/modified:
+  - lib/services/device_identity_service.dart (created — device_info_plus + hostname fallback + mergeDeviceName)
+  - lib/main.dart (resolves & syncs AppSettings.deviceName -> LocalServer.localDeviceName on startup)
+  - lib/screens/receive_file/receive_file_screen.dart (passes deviceName in both sendReceiverReady calls)
+  - lib/network/local_server.dart (mergeDeviceName guard + update propagation on RECEIVER_JOINED/RECEIVER_READY)
+  - test/receiver_device_identity_test.dart (created — 5 unit + WS integration tests)
+  - docs/RECEIVER_DEVICE_IDENTITY_FIX_REPORT.md (created)
+- Validation results:
+  - Focused identity/room/receiver tests (3 files): 27 / 27 passed
+  - Full test suite (51 files): 341 / 341 passed (01:19)
+  - `flutter analyze --no-pub`: 0 errors, 1 existing warning, 68 infos
+  - `flutter build apk --debug --no-pub`: succeeded (20.3s)
+  - `flutter build windows --debug --no-pub`: succeeded (13.4s)
+  - `pubspec.lock`: unchanged

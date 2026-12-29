@@ -226,6 +226,7 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
 
         wsService.sendReceiverReady(
           peerId: localServer.localPeerId,
+          deviceName: localServer.localDeviceName,
           availableStorageBytes: availableSpace,
         );
 
@@ -410,6 +411,7 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
 
         wsService.sendReceiverReady(
           peerId: localServer.localPeerId,
+          deviceName: localServer.localDeviceName,
           availableStorageBytes: availableSpace,
         );
 

@@ -9,6 +9,7 @@ import 'models/app_settings.dart';
 import 'network/local_server.dart';
 import 'peer/peer_manager.dart';
 import 'repositories/transfer_repository.dart';
+import 'services/device_identity_service.dart';
 import 'services/managed_temporary_file_service.dart';
 
 void main() async {
@@ -19,6 +20,13 @@ void main() async {
 
   // Initialize persistence and managers
   await AppSettings().init();
+  final settings = AppSettings();
+  if (DeviceIdentityService.isGenericDefaultName(settings.deviceName)) {
+    final detectedName = await DeviceIdentityService.resolveLocalDeviceName();
+    if (!DeviceIdentityService.isGenericDefaultName(detectedName)) {
+      await settings.setDeviceName(detectedName);
+    }
+  }
   await MetricsCollector().init();
   await TransferRepository().init();
   await AIService().init();
@@ -26,6 +34,7 @@ void main() async {
 
   // Start local HTTP server to bind listening port before advertising presence
   final server = LocalServer();
+  server.localDeviceName = settings.deviceName;
   final serverPort = await server.start();
   DiscoveryService().startPeerPresenceListener(
     peerId: server.localPeerId,
