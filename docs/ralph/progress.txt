@@ -155,3 +155,31 @@ STATUS: COMPLETED_WITH_BLOCKED_PREREQUISITE
   - Interactive UI / resize verification not performed visually.
   - Physical Windows <-> Android LAN discovery and file transfer not executed (no Android device attached).
   - Awaiting human approval before committing or pushing.
+
+================================================================================
+SESSION: phase-4-protocol-standardization
+BRANCH: feature/protocol-standardization
+BASE: platform/windows-support (7621511)
+MAX_ITERATIONS: 8
+STATUS: AWAITING_REVIEW_BEFORE_COMMIT
+================================================================================
+
+[2026-12-29] Iteration 10 — Phase 4 Protocol Standardization
+- Task ID: PROTO-001
+- Files created/modified (uncommitted — awaiting review):
+  - lib/protocol/protocol_constants.dart (created)
+  - docs/NETWORK_PROTOCOL.md (created)
+  - docs/PROTOCOL_STANDARDIZATION_AUDIT.md (created + implementation summary)
+  - lib/discovery/discovery_packet.dart (additive protocolVersion: 1 + validation)
+  - lib/discovery/discovery_service.dart (scanNearbyPeers fallback android -> unknown)
+  - lib/network/websocket_service.dart (outbound protocolVersion: 1, unified sendCompleted)
+  - lib/network/local_server.dart (/health version, WS version gate, HEARTBEAT_ACK, PEER_JOIN, PAUSED/RESUMED/CANCELLED/FAILED, Unknown fallback)
+  - test/protocol_standardization_test.dart (created — 8 tests)
+- Validation results:
+  - Focused protocol tests (4 files): 25 / 25 passed
+  - Full test suite (47 files): 311 / 311 passed (01:21)
+  - `flutter analyze --no-pub`: 0 errors, 1 existing warning, 67 infos (after removing unused dart:async import in new test file)
+  - Dual builds (Android APK + Windows debug): in progress / verified in final report.
+- Remaining work:
+  - Human review before committing & auto-pushing `feature/protocol-standardization`.
+  - Deferred follow-up: WebSocket auto-reconnect with bounded exponential backoff.

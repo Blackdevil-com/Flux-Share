@@ -13,6 +13,7 @@ import '../models/device.dart';
 import '../models/manifest.dart';
 import '../models/peer.dart';
 import '../platform/platform_info.dart';
+import '../protocol/protocol_constants.dart';
 import '../services/managed_temporary_file_service.dart';
 import 'network_utils.dart';
 
@@ -350,6 +351,7 @@ class LocalServer {
         'deviceName': localDeviceName,
         'platform': platform,
         'version': '1.0.0',
+        'protocolVersion': kProtocolVersion,
       };
       return Response.ok(
         jsonEncode(data),
@@ -828,7 +830,29 @@ class LocalServer {
       channel.stream.listen(
         (data) {
           try {
-            final parsed = jsonDecode(data as String) as Map<String, dynamic>;
+            final decoded = jsonDecode(data as String);
+            if (decoded is! Map<String, dynamic>) {
+              channel.sink.add(jsonEncode({
+                'type': WsEventTypes.protocolError,
+                'protocolVersion': kProtocolVersion,
+                'code': ProtocolErrorCodes.malformedMessage,
+                'message': 'Expected JSON object payload',
+                'timestamp': DateTime.now().millisecondsSinceEpoch,
+              }));
+              return;
+            }
+            final parsed = decoded;
+            if (!isSupportedProtocolVersion(parsed['protocolVersion'])) {
+              channel.sink.add(jsonEncode({
+                'type': WsEventTypes.protocolError,
+                'protocolVersion': kProtocolVersion,
+                'code': ProtocolErrorCodes.versionMismatch,
+                'message':
+                    'Unsupported protocolVersion: ${parsed['protocolVersion']} (supported: $kProtocolVersion)',
+                'timestamp': DateTime.now().millisecondsSinceEpoch,
+              }));
+              return;
+            }
             final type = parsed['type'] as String?;
             final peerId = parsed['peerId'] as String?;
 
@@ -837,7 +861,27 @@ class LocalServer {
               _webSocketConfirmedPeers.add(peerId);
             }
 
-            if (type == 'RECEIVER_JOINED' && peerId != null) {
+            if (type == WsEventTypes.heartbeat) {
+              final activePeerId = peerId ?? _channelPeerMap[channel];
+              if (activePeerId != null) {
+                final existing = _connectedReceivers[activePeerId];
+                if (existing != null) {
+                  _connectedReceivers[activePeerId] =
+                      existing.copyWith(lastSeen: DateTime.now());
+                }
+              }
+              channel.sink.add(jsonEncode({
+                'type': WsEventTypes.heartbeatAck,
+                'protocolVersion': kProtocolVersion,
+                'timestamp': DateTime.now().millisecondsSinceEpoch,
+              }));
+              return;
+            } else if (type == WsEventTypes.peerJoin) {
+              // Lightweight connect-time registration; does not overwrite an
+              // existing ConnectedReceiver entry populated by RECEIVER_JOINED.
+              _notifyControlListeners(parsed);
+              return;
+            } else if (type == 'RECEIVER_JOINED' && peerId != null) {
               final deviceName = parsed['deviceName'] as String? ?? 'Receiver';
               final platStr = parsed['platform'] as String? ?? '';
               final receiverIp = parsed['ip'] as String?;
@@ -901,7 +945,7 @@ class LocalServer {
                 _connectedReceivers[activePeerId] = ConnectedReceiver(
                   peerId: activePeerId,
                   deviceName: 'Receiver',
-                  platform: DevicePlatform.Android,
+                  platform: DevicePlatform.Unknown,
                   status: pct >= 100.0 ? ReceiverStatus.completed : ReceiverStatus.receiving,
                   progressPercent: pct,
                   bytesReceived: bytes,
@@ -933,9 +977,12 @@ class LocalServer {
                 );
                 _connectedReceiversController.add(connectedReceivers);
               }
-            } else if (type == 'RECEIVER_FAILED') {
+            } else if (type == 'RECEIVER_FAILED' ||
+                type == WsEventTypes.transferFailed) {
               final activePeerId = peerId ?? _channelPeerMap[channel] ?? 'receiver';
-              final error = parsed['error'] as String? ?? 'Receiver failed';
+              final error = parsed['errorMessage'] as String? ??
+                  parsed['error'] as String? ??
+                  'Receiver failed';
               final existing = _connectedReceivers[activePeerId];
               if (existing != null) {
                 _connectedReceivers[activePeerId] = existing.copyWith(
@@ -945,10 +992,31 @@ class LocalServer {
                 );
                 _connectedReceiversController.add(connectedReceivers);
               }
+            } else if (type == WsEventTypes.transferPaused ||
+                type == WsEventTypes.transferResumed ||
+                type == WsEventTypes.transferCancelled) {
+              final activePeerId = peerId ?? _channelPeerMap[channel];
+              if (activePeerId != null) {
+                final existing = _connectedReceivers[activePeerId];
+                if (existing != null) {
+                  _connectedReceivers[activePeerId] =
+                      existing.copyWith(lastSeen: DateTime.now());
+                }
+              }
             }
 
             _notifyControlListeners(parsed);
-          } catch (_) {}
+          } catch (_) {
+            try {
+              channel.sink.add(jsonEncode({
+                'type': WsEventTypes.protocolError,
+                'protocolVersion': kProtocolVersion,
+                'code': ProtocolErrorCodes.malformedMessage,
+                'message': 'Malformed JSON message',
+                'timestamp': DateTime.now().millisecondsSinceEpoch,
+              }));
+            } catch (_) {}
+          }
         },
         onDone: () {
           final peerId = _channelPeerMap.remove(channel);
