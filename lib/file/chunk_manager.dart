@@ -33,16 +33,40 @@ class ChunkManager {
   }
 }
 
-/// A serialized writer session for writing downloaded chunks safely into a destination file.
-/// Chaining writes prevents file-pointer races when multiple workers complete chunks concurrently.
+/// A serialized writer session for writing downloaded chunks safely into a
+/// destination file.
+///
+/// Chaining writes prevents file-pointer races when multiple workers complete
+/// chunks concurrently. Flushing is performed periodically every
+/// [flushEveryNChunks] writes (default `8`) instead of forcing an `fsync`
+/// barrier on every single chunk, while keeping OS page-cache visibility
+/// immediate for cooperative forwarding and guaranteeing a final flush on
+/// explicit [flush] and [close] (before `TransferEngine`'s 3-tier integrity
+/// verification gate and checkpoint deletion).
 class ChunkWriterSession {
+  static const int defaultFlushEveryNChunks = 8;
+
   final File file;
   final int totalSize;
+  final int flushEveryNChunks;
+
   RandomAccessFile? _raf;
   Future<void> _writeQueue = Future.value();
   bool _isOpen = false;
+  int _totalWrites = 0;
+  int _totalFlushes = 0;
+  int _writesSinceFlush = 0;
 
-  ChunkWriterSession({required this.file, required this.totalSize});
+  ChunkWriterSession({
+    required this.file,
+    required this.totalSize,
+    this.flushEveryNChunks = defaultFlushEveryNChunks,
+  }) : assert(flushEveryNChunks >= 1);
+
+  bool get isOpen => _isOpen;
+  int get totalWrites => _totalWrites;
+  int get totalFlushes => _totalFlushes;
+  int get writesSinceFlush => _writesSinceFlush;
 
   /// Opens the file for writing and preallocates space.
   Future<void> open() async {
@@ -54,11 +78,23 @@ class ChunkWriterSession {
     _raf = await file.open(mode: FileMode.write);
     await _raf!.truncate(totalSize);
     await _raf!.flush();
+    _totalFlushes++;
+    _writesSinceFlush = 0;
     _isOpen = true;
   }
 
-  /// Safely writes verified chunk buffers sequentially at [offset] in a single disk operation.
+  /// Safely writes verified chunk buffers sequentially at [offset] in a single
+  /// serialized disk operation.
   Future<void> writeVerifiedChunk(int offset, List<List<int>> buffers) {
+    return _enqueueWrite(offset, buffers);
+  }
+
+  /// Sequentially writes a chunk at [offset] with thread-safe file positioning.
+  Future<void> writeChunk(int offset, List<int> bytes) {
+    return _enqueueWrite(offset, [bytes]);
+  }
+
+  Future<void> _enqueueWrite(int offset, List<List<int>> buffers) {
     if (!_isOpen || _raf == null) {
       return Future.error(StateError('Writer session is not open'));
     }
@@ -71,7 +107,13 @@ class ChunkWriterSession {
           for (final buf in buffers) {
             await _raf!.writeFrom(buf);
           }
-          await _raf!.flush();
+          _totalWrites++;
+          _writesSinceFlush++;
+          if (_writesSinceFlush >= flushEveryNChunks) {
+            await _raf!.flush();
+            _totalFlushes++;
+            _writesSinceFlush = 0;
+          }
         }
         completer.complete();
       } catch (e, st) {
@@ -82,20 +124,19 @@ class ChunkWriterSession {
     return completer.future;
   }
 
-  /// Sequentially writes a chunk at [offset] with thread-safe file positioning.
-  Future<void> writeChunk(int offset, List<int> bytes) {
+  /// Explicitly drains queued writes and flushes dirty buffers to disk.
+  Future<void> flush() {
     if (!_isOpen || _raf == null) {
-      return Future.error(StateError('Writer session is not open'));
+      return Future.value();
     }
 
-    // Chain onto the write queue to ensure serialized file-pointer seeks
     final completer = Completer<void>();
     _writeQueue = _writeQueue.catchError((_) {}).then((_) async {
       try {
-        if (_raf != null && _isOpen) {
-          await _raf!.setPosition(offset);
-          await _raf!.writeFrom(bytes);
+        if (_raf != null && _isOpen && _writesSinceFlush > 0) {
           await _raf!.flush();
+          _totalFlushes++;
+          _writesSinceFlush = 0;
         }
         completer.complete();
       } catch (e, st) {
@@ -106,7 +147,7 @@ class ChunkWriterSession {
     return completer.future;
   }
 
-  /// Flushes and closes the file handle.
+  /// Drains pending writes, flushes, and closes the file handle.
   Future<void> close({bool truncateToExactSize = true}) async {
     if (!_isOpen) return;
     _isOpen = false;
@@ -119,6 +160,8 @@ class ChunkWriterSession {
           await _raf!.truncate(totalSize);
         }
         await _raf!.flush();
+        _totalFlushes++;
+        _writesSinceFlush = 0;
         await _raf!.close();
       } catch (_) {}
       _raf = null;

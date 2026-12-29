@@ -552,6 +552,7 @@ class TransferEngine {
     for (final worker in _workers) {
       worker.pause();
     }
+    unawaited(_writerSession.flush());
     try {
       webSocketService?.notifyTransferPaused();
     } catch (_) {}

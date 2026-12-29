@@ -370,3 +370,18 @@ Files Modified:
 Summary: Refined PeerConcurrencyManager with clamped configurable initialConcurrency (default 2), injectable clockMillis, failure differentiation reusing TransferFailureReason (no MD for notFound/integrity/local errors), bounded exponential cooldown (10s base, 60s cap, resets on success), and forwarded failureReason from TransferEngine._handleChunkFailure. Left UCB1, RoundRobin, Protocol v1, cooperative forwarding, UI, and uncommitted DEVICE_IDENTITY logs untouched.
 Tests: 26/26 focused tests passed; 364/364 full suite passed; flutter analyze: 0 errors, 1 existing warning, 69 infos; Android debug APK (11.7s) & Windows debug exe (19.7s) succeeded; pubspec.lock unchanged.
 Status: DONE (verified locally; pending physical-device congestion benchmarks).
+
+---
+Iteration: 21
+Task: PHASE-12-CHUNK-WRITE-OPTIMIZATION
+Branch: feature/chunk-write-optimization
+Base Commit: 2bdfa2d185f664de02bbdca8bad19d05cfacd56a
+Files Created:
+- test/chunk_writer_session_optimization_test.dart
+- docs/CHUNK_WRITE_OPTIMIZATION_REPORT.md
+Files Modified:
+- lib/file/chunk_manager.dart
+- lib/transfer/transfer_engine.dart
+Summary: Replaced unconditional per-chunk raf.flush() inside ChunkWriterSession's serialized _writeQueue with periodic flushing (default flushEveryNChunks=8, configurable, 1 restores strict per-chunk flush), unified writeVerifiedChunk/writeChunk onto _enqueueWrite, added explicit flush() and pause() flush wiring, while preserving open/close flushes and the 3-tier SHA-256 gate.
+Tests: 9/9 focused chunk-writer+integration tests passed; 370/371 full suite (1 parallel CPU-load timing flake in manifest_performance_and_resilience_test passed 9/9 in isolation); flutter analyze: 0 errors, 1 existing warning, 69 infos; Android debug APK (4.2s) & Windows debug exe (13.4s) succeeded; pubspec.lock unchanged.
+Status: DONE (verified locally; pending real-device throughput benchmark).
