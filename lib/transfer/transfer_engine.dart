@@ -414,7 +414,10 @@ class TransferEngine {
     _chunkStates[chunkId] = ChunkState.missing;
 
     // Transport AIMD: Multiplicative Decrease & cooldown increment
-    _concurrencyManager.markRequestFailure(sourcePeerId);
+    _concurrencyManager.markRequestFailure(
+      sourcePeerId,
+      failureReason: failureReason,
+    );
 
     // Provide feedback to active scheduler (e.g. UCB1 penalty)
     scheduler.recordTransferResult(

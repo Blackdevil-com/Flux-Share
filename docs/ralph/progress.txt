@@ -355,3 +355,18 @@ Files Modified:
 - docs/EXPERIMENTAL_EVALUATION.md
 Summary: Upgraded UCB1AdaptiveScheduler to Discounted-UCB1 with adaptive throughput normalization (1.0 MB/s floor, relaxing peak ceiling), EMA throughput tracking, differentiated recoverable failure penalties (TransferFailureKind), and standardized exploration constant sqrt(2) (1.41421356) across implementation and docs. Preserved uncommitted DEVICE_IDENTITY diagnostics and generated files untouched.
 Status: DONE (verified locally; pending physical-device multi-peer benchmark).
+
+---
+Iteration: 20
+Task: PHASE-11-AIMD-REFINEMENT
+Branch: feature/aimd-refinement
+Base Commit: fb9f09405f6298da80e113e1a2ff6825c9ca0134
+Files Created:
+- docs/AIMD_ADAPTIVE_CONCURRENCY_REPORT.md
+Files Modified:
+- lib/transfer/peer_concurrency_manager.dart
+- lib/transfer/transfer_engine.dart
+- test/peer_concurrency_test.dart
+Summary: Refined PeerConcurrencyManager with clamped configurable initialConcurrency (default 2), injectable clockMillis, failure differentiation reusing TransferFailureReason (no MD for notFound/integrity/local errors), bounded exponential cooldown (10s base, 60s cap, resets on success), and forwarded failureReason from TransferEngine._handleChunkFailure. Left UCB1, RoundRobin, Protocol v1, cooperative forwarding, UI, and uncommitted DEVICE_IDENTITY logs untouched.
+Tests: 26/26 focused tests passed; 364/364 full suite passed; flutter analyze: 0 errors, 1 existing warning, 69 infos; Android debug APK (11.7s) & Windows debug exe (19.7s) succeeded; pubspec.lock unchanged.
+Status: DONE (verified locally; pending physical-device congestion benchmarks).
