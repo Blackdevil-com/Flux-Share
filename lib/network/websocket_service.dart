@@ -105,15 +105,18 @@ class WebSocketService {
   void sendReceiverReady({
     String sessionId = '',
     required String peerId,
-    String deviceName = 'Receiver',
+    String? deviceName,
     int? availableStorageBytes,
   }) {
+    final trimmedName = deviceName?.trim();
     send({
       'type': 'RECEIVER_READY',
       'sessionId': sessionId,
       'peerId': peerId,
-      'deviceName': deviceName,
-      if (availableStorageBytes != null) 'availableStorageBytes': availableStorageBytes,
+      if (trimmedName != null && trimmedName.isNotEmpty)
+        'deviceName': trimmedName,
+      if (availableStorageBytes != null)
+        'availableStorageBytes': availableStorageBytes,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
   }

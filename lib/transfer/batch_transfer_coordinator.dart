@@ -196,7 +196,8 @@ class BatchTransferCoordinator {
         concurrentWorkers: concurrentWorkers,
         scheduler: scheduler,
         networkMode: networkMode,
-        notifyCompletionOnFinish: false, // Batch coordinator controls transfer completion
+        notifyCompletionOnFinish:
+            false, // Batch coordinator controls transfer completion
         allowLegacyFallback: items.length == 1,
       );
       item.engine = engine;
@@ -256,10 +257,12 @@ class BatchTransferCoordinator {
         _batchCompleter!.complete(!hasFailed);
       }
       if (hasFailed) {
-        final failedCount = items.where((i) => i.status == TransferStatus.failed).length;
+        final failedCount =
+            items.where((i) => i.status == TransferStatus.failed).length;
         webSocketService?.sendReceiverFailed(
           peerId: localPeerId,
-          error: 'Batch finished with $failedCount failed file${failedCount > 1 ? "s" : ""}',
+          error:
+              'Batch finished with $failedCount failed file${failedCount > 1 ? "s" : ""}',
         );
       }
     }
@@ -284,6 +287,7 @@ class BatchTransferCoordinator {
     _emitProgress();
     webSocketService?.sendReceiverReady(
       peerId: localPeerId,
+      deviceName: localServer.localDeviceName,
     );
 
     final targetFile = item.destinationFile ?? item.sourceFile;
@@ -490,7 +494,10 @@ class BatchTransferCoordinator {
     );
 
     // Synchronize progress to host coordinator in real-time
-    if (webSocketService != null && !isHost && webSocketService!.isConnected && !_isCancelled) {
+    if (webSocketService != null &&
+        !isHost &&
+        webSocketService!.isConnected &&
+        !_isCancelled) {
       webSocketService!.send({
         'type': 'TRANSFER_PROGRESS',
         'sessionId': batchId,

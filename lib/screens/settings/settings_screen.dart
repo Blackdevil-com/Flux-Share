@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../ai/ai_config.dart';
 import '../../app/theme.dart';
 import '../../models/app_settings.dart';
+import '../../network/local_server.dart';
 import '../../widgets/widgets.dart';
 import '../about/about_screen.dart';
 import '../history/history_screen.dart';
@@ -194,7 +195,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           activeTrackColor: AppColors.primaryBlack,
                           inactiveTrackColor: AppColors.borderGray,
                           thumbColor: AppColors.primaryBlack,
-                          overlayColor: AppColors.primaryBlack.withOpacity(0.12),
+                          overlayColor:
+                              AppColors.primaryBlack.withOpacity(0.12),
                           valueIndicatorColor: AppColors.primaryBlack,
                           valueIndicatorTextStyle: const TextStyle(
                             color: AppColors.backgroundWhite,
@@ -208,7 +210,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           divisions: 9,
                           label: '${_maxParallelConnections.toInt()}',
                           onChanged: (val) async {
-                            await _settings.setMaxParallelConnections(val.toInt());
+                            await _settings
+                                .setMaxParallelConnections(val.toInt());
                             setState(() => _maxParallelConnections = val);
                           },
                         ),
@@ -451,8 +454,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     value: 'round-robin',
                     groupValue: _schedulerMode,
                     activeColor: AppColors.primaryBlack,
-                    title: const Text('Round-Robin (Baseline)', style: TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: const Text('Uniform chunk rotation among active peers'),
+                    title: const Text('Round-Robin (Baseline)',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle:
+                        const Text('Uniform chunk rotation among active peers'),
                     onChanged: (val) async {
                       if (val != null) {
                         await _settings.setSchedulerMode(val);
@@ -466,8 +471,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     value: 'sequential-priority',
                     groupValue: _schedulerMode,
                     activeColor: AppColors.primaryBlack,
-                    title: const Text('Sequential-Priority', style: TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: const Text('Prioritizes earliest chunks in order for fast media preview'),
+                    title: const Text('Sequential-Priority',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: const Text(
+                        'Prioritizes earliest chunks in order for fast media preview'),
                     onChanged: (val) async {
                       if (val != null) {
                         await _settings.setSchedulerMode(val);
@@ -481,8 +488,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     value: 'ucb1-adaptive',
                     groupValue: _schedulerMode,
                     activeColor: AppColors.primaryBlack,
-                    title: const Text('UCB1 Adaptive (Bandit)', style: TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: const Text('MAB algorithm exploiting high-throughput peers with exploration boost'),
+                    title: const Text('UCB1 Adaptive (Bandit)',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: const Text(
+                        'MAB algorithm exploiting high-throughput peers with exploration boost'),
                     onChanged: (val) async {
                       if (val != null) {
                         await _settings.setSchedulerMode(val);
@@ -554,7 +563,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _aiConfig.allowCloudAi
                         ? 'Cloud analysis enabled. Only metadata is analyzed; private files are never uploaded.'
                         : 'Privacy First: Off = 100% offline local rule engine.',
-                    style: const TextStyle(fontSize: 13, color: AppColors.mediumGray),
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.mediumGray),
                   ),
                   activeColor: AppColors.primaryBlack,
                 ),
@@ -562,7 +572,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Divider(height: 1, color: AppColors.borderGray),
                   ListTile(
                     onTap: _showApiKeyDialog,
-                    leading: const Icon(Icons.key_rounded, color: AppColors.primaryBlack, size: 20),
+                    leading: const Icon(Icons.key_rounded,
+                        color: AppColors.primaryBlack, size: 20),
                     title: const Text(
                       'Gemini API Key',
                       style: TextStyle(
@@ -572,13 +583,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     subtitle: Text(
-                      _aiConfig.hasValidApiKey ? '••••••••••••••••' : 'Not configured (tap to set)',
+                      _aiConfig.hasValidApiKey
+                          ? '••••••••••••••••'
+                          : 'Not configured (tap to set)',
                       style: TextStyle(
                         fontSize: 13,
-                        color: _aiConfig.hasValidApiKey ? AppColors.darkGray : Colors.red,
+                        color: _aiConfig.hasValidApiKey
+                            ? AppColors.darkGray
+                            : Colors.red,
                       ),
                     ),
-                    trailing: const Icon(Icons.edit_rounded, size: 18, color: AppColors.primaryBlack),
+                    trailing: const Icon(Icons.edit_rounded,
+                        size: 18, color: AppColors.primaryBlack),
                   ),
                 ],
                 const Divider(height: 1, color: AppColors.borderGray),
@@ -714,6 +730,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               final newName = controller.text.trim();
               if (newName.isNotEmpty) {
                 await _settings.setDeviceName(newName);
+                LocalServer().localDeviceName = newName;
                 setState(() => _deviceName = newName);
               }
               if (mounted) Navigator.of(context).pop();

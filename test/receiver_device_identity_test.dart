@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxshare/models/connected_receiver.dart';
 import 'package:fluxshare/network/local_server.dart';
+import 'package:fluxshare/network/websocket_service.dart';
 import 'package:fluxshare/protocol/protocol_constants.dart';
 import 'package:fluxshare/services/device_identity_service.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -87,6 +88,20 @@ void main() {
           fallback: 'Receiver',
         ),
         'Receiver',
+      );
+      expect(
+        DeviceIdentityService.mergeDeviceName(
+          incoming: 'Receiver',
+          existing: 'FluxShare Device',
+        ),
+        'FluxShare Device',
+      );
+      expect(
+        DeviceIdentityService.mergeDeviceName(
+          incoming: '   ',
+          existing: 'FluxShare Device',
+        ),
+        'FluxShare Device',
       );
     });
 
@@ -207,6 +222,123 @@ void main() {
         await sub.cancel();
         await channel1.sink.close();
         await channel2.sink.close();
+      }
+    });
+
+    test(
+        'generic initial join is upgraded by subsequent real RECEIVER_READY and not overwritten by duplicate join',
+        () async {
+      final channel =
+          WebSocketChannel.connect(Uri.parse('ws://127.0.0.1:$port/ws'));
+      await channel.ready;
+
+      final streamSnapshots = <List<ConnectedReceiver>>[];
+      final sub = server.connectedReceiversStream.listen(streamSnapshots.add);
+
+      try {
+        // 1. Receiver initially joins with generic name "Receiver"
+        channel.sink.add(jsonEncode({
+          'type': WsEventTypes.receiverJoined,
+          'protocolVersion': kProtocolVersion,
+          'peerId': 'peer_late_name',
+          'deviceName': 'Receiver',
+          'platform': 'android',
+        }));
+
+        // 2. Receiver subsequently sends its actual device name
+        channel.sink.add(jsonEncode({
+          'type': WsEventTypes.receiverReady,
+          'protocolVersion': kProtocolVersion,
+          'peerId': 'peer_late_name',
+          'deviceName': 'OnePlus 12',
+        }));
+
+        // 3. Duplicate join with generic "Receiver" must NOT overwrite
+        channel.sink.add(jsonEncode({
+          'type': WsEventTypes.receiverJoined,
+          'protocolVersion': kProtocolVersion,
+          'peerId': 'peer_late_name',
+          'deviceName': 'Receiver',
+          'platform': 'android',
+        }));
+
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+
+        expect(server.connectedReceivers.length, 1);
+        final entry = server.connectedReceivers.single;
+        expect(entry.peerId, 'peer_late_name');
+        expect(entry.deviceName, 'OnePlus 12');
+        expect(
+          streamSnapshots.last.single.deviceName,
+          'OnePlus 12',
+        );
+      } finally {
+        await sub.cancel();
+        await channel.sink.close();
+      }
+    });
+
+    test('WebSocketService.sendReceiverReady omits deviceName when unspecified',
+        () async {
+      final ws = WebSocketService();
+      final connected = await ws.connect(
+        hostIp: '127.0.0.1',
+        port: port,
+        localPeerId: 'peer_omit_name',
+      );
+      expect(connected, isTrue);
+
+      try {
+        ws.sendReceiverJoined(
+          peerId: 'peer_omit_name',
+          deviceName: 'Pixel 9 Pro',
+          platform: 'android',
+        );
+        ws.sendReceiverReady(
+          peerId: 'peer_omit_name',
+        );
+
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+
+        expect(server.connectedReceivers.length, 1);
+        final entry = server.connectedReceivers.single;
+        expect(entry.peerId, 'peer_omit_name');
+        expect(entry.deviceName, 'Pixel 9 Pro');
+        expect(entry.status, ReceiverStatus.ready);
+      } finally {
+        ws.dispose();
+      }
+    });
+
+    test('generic RECEIVER_READY does not overwrite existing FluxShare Device',
+        () async {
+      final channel =
+          WebSocketChannel.connect(Uri.parse('ws://127.0.0.1:$port/ws'));
+      await channel.ready;
+
+      try {
+        channel.sink.add(jsonEncode({
+          'type': WsEventTypes.receiverJoined,
+          'protocolVersion': kProtocolVersion,
+          'peerId': 'peer_legacy_android',
+          'deviceName': 'FluxShare Device',
+          'platform': 'android',
+        }));
+        channel.sink.add(jsonEncode({
+          'type': WsEventTypes.receiverReady,
+          'protocolVersion': kProtocolVersion,
+          'peerId': 'peer_legacy_android',
+          'deviceName': 'Receiver',
+        }));
+
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+
+        expect(server.connectedReceivers.length, 1);
+        final entry = server.connectedReceivers.single;
+        expect(entry.deviceName, 'FluxShare Device');
+        expect(entry.status, ReceiverStatus.ready);
+      } finally {
+        await channel.sink.close();
       }
     });
   });

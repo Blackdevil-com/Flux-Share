@@ -44,8 +44,10 @@ class DeviceIdentityService {
     if (trimmedExisting.isNotEmpty && !isGenericDefaultName(trimmedExisting)) {
       return trimmedExisting;
     }
-    if (trimmedIncoming.isNotEmpty) return trimmedIncoming;
+    // Never let an incoming generic placeholder (e.g. "Receiver") overwrite
+    // an already-populated entry name.
     if (trimmedExisting.isNotEmpty) return trimmedExisting;
+    if (trimmedIncoming.isNotEmpty) return trimmedIncoming;
     return fallback;
   }
 
