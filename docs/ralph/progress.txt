@@ -413,3 +413,15 @@ Files Modified:
 Summary: Integrated HostRecoveryCoordinator and ManifestReplicationService directly into TransferEngine's live lifecycle with single-flight automatic failover, deterministic coordinator election, GET /peer chunk sync, manifest validation, explicit unrecoverable-chunk failure reporting, and clean disposal. Verified via real 3-node automatic loopback failover (no manual recovery invocation). Zero Protocol v1, scheduler, AIMD, writer, or UI changes.
 Tests: 10/10 focused recovery+forwarding tests passed; 378/379 full suite (only a Windows tearDown PathAccessException in live_session_recovery_test.dart, fixed with retry and re-verified 3/3); flutter analyze: 0 errors, 1 existing warning, 69 infos; Android debug APK (3.2s) & Windows debug exe (12.9s) succeeded; pubspec.lock unchanged.
 Status: DONE (verified locally via live loopback; pending physical LAN test).
+
+---
+Iteration: 24
+Task: PHASE-15-RELEASE-PERFORMANCE-BENCHMARKS
+Branch: feature/release-performance-benchmarks
+Base Commit: 4d007a622107e8ce4c22e627adb60264caac8de6
+Files Created:
+- test/release_performance_benchmark_test.dart
+- docs/RELEASE_PERFORMANCE_BENCHMARK_REPORT.md
+Summary: Added reproducible seeded loopback benchmark suite exercising the real TransferEngine pipeline across balanced_3p, straggler_3p, and uneven_5p profiles (5 reps each, 45/45 SHA-256 verified) comparing RoundRobin, Stationary-UCB1, and Phase 10 Discounted-UCB1. Documented honest VM loopback results, physical LAN benchmark procedure, and architecture limitations (AIMD not DI-injected in TransferEngine).
+Tests: 2/2 benchmark tests passed (45/45 SHA-256 verified); 381/381 full serial suite passed (exit code 0); flutter analyze: 0 errors, 1 existing warning, 69 infos; Release APK (22.8MB, 114.1s) & Release Windows exe (46.1s) succeeded; pubspec.lock unchanged.
+Status: DONE (loopback VM measurements collected; physical LAN Release measurements pending hardware testbed).
