@@ -268,3 +268,42 @@ STATUS: AUDIT_COMPLETE_AWAITING_REVIEW
   - `pubspec.lock`: unchanged
 - Deferred (PENDING APPLE HARDWARE):
   - Native macOS/iOS builds, pod install, Local Network/multicast entitlement tests, and live Apple LAN transfers.
+
+================================================================================
+SESSION: phase-7-adaptive-p2p-audit
+BRANCH: feature/macos-ios-support
+BASE: 3df34eb71968b67384c997eb62f9281782975108
+STATUS: AUDIT_COMPLETE_AWAITING_REVIEW
+================================================================================
+
+[2026-12-29] Iteration 15 — Phase 7 Adaptive P2P Intelligence Audit (Read-Only)
+- Task ID: P2P-AUDIT-001
+- Files created/modified (uncommitted — awaiting review):
+  - docs/ADAPTIVE_P2P_INTELLIGENCE_AUDIT.md (created)
+  - docs/ralph/progress.txt (appended this entry)
+- Critical findings:
+  - Server-side cooperative chunk serving exists, but NO caller in `lib/` invokes `PeerManager.addPeerChunk()` or wires incoming `CHUNK_AVAILABLE` WS events into `TransferEngine.swarmPeers` (biggest research gap).
+  - UCB1 lacks non-stationarity decay, uses fixed 40 MB/s ceiling, receives Duration.zero on all failures, and has 3-way doc drift on `c` (code: 1.4142, docs: 1.0 & 2.0).
+  - AIMD starts at allowedConcurrency=2, halves on non-congestion errors, and stalls 10s after 3 failures on single-host sessions.
+  - Host disconnection recovery / coordinator failover is NOT implemented.
+  - Disk I/O calls flush() per chunk inside one FIFO queue + double SHA-256.
+- Remaining work:
+  - Human review and approval before creating implementation branch for P0 (live cooperative forwarding wiring + 3-peer test).
+
+[2026-12-29] Iteration 16 — Phase 8 P0 Cooperative Forwarding Client Integration
+- Task ID: P2P-COOP-001
+- Branch: feature/macos-ios-support (base: 3df34eb)
+- Files created/modified:
+  - lib/network/websocket_service.dart (optional peerId on notifyChunkAvailable)
+  - lib/network/local_server.dart (CHUNK_AVAILABLE relay to other WS clients)
+  - lib/transfer/transfer_engine.dart (_wsSubscription lifecycle + handleSwarmControlMessage)
+  - test/cooperative_forwarding_test.dart (created — unit + real loopback HOST->A->B test)
+  - docs/COOPERATIVE_FORWARDING_IMPLEMENTATION_REPORT.md (created)
+- Validation results:
+  - Full test suite (50 files): 336 / 336 passed (00:44)
+  - `flutter analyze --no-pub`: 0 errors, 1 existing warning, 68 infos
+  - `flutter build apk --debug --no-pub`: succeeded (16.4s)
+  - `flutter build windows --debug --no-pub`: succeeded (11.0s)
+  - `pubspec.lock`: unchanged
+- Remaining:
+  - Physical 3-device LAN cooperative forwarding test not yet executed.

@@ -992,6 +992,31 @@ class LocalServer {
                 );
                 _connectedReceiversController.add(connectedReceivers);
               }
+            } else if (type == WsEventTypes.chunkAvailable) {
+              final rawChunkId = parsed['chunkId'];
+              final chunkId = rawChunkId is int
+                  ? rawChunkId
+                  : (rawChunkId is num && rawChunkId == rawChunkId.roundToDouble()
+                      ? rawChunkId.toInt()
+                      : null);
+              final activePeerId = peerId ?? _channelPeerMap[channel];
+              if (activePeerId != null && chunkId != null && chunkId >= 0) {
+                final relay = jsonEncode({
+                  'type': WsEventTypes.chunkAvailable,
+                  'protocolVersion': kProtocolVersion,
+                  'peerId': activePeerId,
+                  if (parsed['fileId'] != null) 'fileId': parsed['fileId'],
+                  'chunkId': chunkId,
+                  'timestamp': parsed['timestamp'] ??
+                      DateTime.now().millisecondsSinceEpoch,
+                });
+                for (final client in List.of(_activeWsClients)) {
+                  if (identical(client, channel)) continue;
+                  try {
+                    client.sink.add(relay);
+                  } catch (_) {}
+                }
+              }
             } else if (type == WsEventTypes.transferPaused ||
                 type == WsEventTypes.transferResumed ||
                 type == WsEventTypes.transferCancelled) {

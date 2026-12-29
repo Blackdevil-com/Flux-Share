@@ -141,9 +141,10 @@ class WebSocketService {
   }
 
   /// Broadcasts that a chunk has been downloaded and verified on disk.
-  void notifyChunkAvailable(int chunkId, {String? fileId}) {
+  void notifyChunkAvailable(int chunkId, {String? fileId, String? peerId}) {
     send({
-      'type': 'CHUNK_AVAILABLE',
+      'type': WsEventTypes.chunkAvailable,
+      if (peerId != null && peerId.isNotEmpty) 'peerId': peerId,
       'chunkId': chunkId,
       if (fileId != null) 'fileId': fileId,
       'timestamp': DateTime.now().millisecondsSinceEpoch,

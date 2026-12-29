@@ -15,6 +15,8 @@ import '../models/peer.dart';
 import '../models/transfer.dart';
 import '../network/local_server.dart';
 import '../network/websocket_service.dart';
+import '../peer/peer_manager.dart';
+import '../protocol/protocol_constants.dart';
 import '../scheduler/chunk_scheduler.dart';
 import '../scheduler/round_robin_scheduler.dart';
 import 'chunk_downloader.dart';
@@ -84,6 +86,7 @@ class TransferEngine {
   final Stopwatch _transferStopwatch = Stopwatch();
   Completer<bool>? _completionCompleter;
   Timer? _progressTimer;
+  StreamSubscription<Map<String, dynamic>>? _wsSubscription;
   bool _isPreviewReady = false;
   TransferFailureReason? _lastFailureReason;
   String? _lastErrorMessage;
@@ -203,6 +206,7 @@ class TransferEngine {
       }
 
       _status = TransferStatus.transferring;
+      _subscribeToSwarmEvents();
       _emitProgress();
 
       // Periodic progress ticker
@@ -368,7 +372,11 @@ class TransferEngine {
 
     // Broadcast CHUNK_AVAILABLE via WebSocket to swarm
     try {
-      webSocketService?.notifyChunkAvailable(chunkId, fileId: manifest.fileId);
+      webSocketService?.notifyChunkAvailable(
+        chunkId,
+        fileId: manifest.fileId,
+        peerId: localPeerId,
+      );
     } catch (_) {}
 
     _emitProgress();
@@ -459,7 +467,8 @@ class TransferEngine {
 
   /// 3-Tier Completion Verification Gate (Non-negotiable Integrity Rule).
   Future<void> _finalizeTransferGate() async {
-    // 1. Stop workers and flush writer session
+    // 1. Stop workers, unsubscribe from swarm events, and flush writer session
+    _unsubscribeFromSwarmEvents();
     for (final worker in _workers) {
       await worker.stop();
     }
@@ -515,6 +524,7 @@ class TransferEngine {
   }
 
   void _handleFatalError(String errorMsg, {TransferFailureReason? failureReason}) {
+    _unsubscribeFromSwarmEvents();
     _status = TransferStatus.failed;
     _lastErrorMessage = errorMsg;
     _lastFailureReason = failureReason ?? TransferFailureReason.unknown;
@@ -558,6 +568,7 @@ class TransferEngine {
   }
 
   Future<void> cancel() async {
+    _unsubscribeFromSwarmEvents();
     _status = TransferStatus.cancelled;
     _progressTimer?.cancel();
     _transferStopwatch.stop();
@@ -642,7 +653,80 @@ class TransferEngine {
     }
   }
 
+  void _subscribeToSwarmEvents() {
+    _unsubscribeFromSwarmEvents();
+    final ws = webSocketService;
+    if (ws == null) return;
+    _wsSubscription = ws.messageStream.listen(
+      handleSwarmControlMessage,
+      onError: (_) {},
+    );
+  }
+
+  void _unsubscribeFromSwarmEvents() {
+    final sub = _wsSubscription;
+    _wsSubscription = null;
+    if (sub != null) {
+      unawaited(sub.cancel());
+    }
+  }
+
+  /// Processes incoming WebSocket swarm signaling messages for live cooperative
+  /// chunk availability tracking. Validates sender, fileId, and chunkId bounds.
+  ///
+  /// NOTE: An incoming `CHUNK_AVAILABLE` announcement is only a scheduling hint;
+  /// downloaded bytes are still strictly SHA-256 verified before commit.
+  @visibleForTesting
+  void handleSwarmControlMessage(Map<String, dynamic> message) {
+    final type = message['type'] as String?;
+    final senderPeerId = message['peerId'] as String?;
+    if (type == null || senderPeerId == null || senderPeerId.isEmpty) return;
+    if (senderPeerId == localPeerId) return;
+
+    if (type == WsEventTypes.chunkAvailable) {
+      final msgFileId = message['fileId'] as String?;
+      if (msgFileId != null && msgFileId != manifest.fileId) return;
+
+      final rawChunkId = message['chunkId'];
+      final chunkId = rawChunkId is int
+          ? rawChunkId
+          : (rawChunkId is num && rawChunkId == rawChunkId.roundToDouble()
+              ? rawChunkId.toInt()
+              : null);
+      if (chunkId == null || chunkId < 0 || chunkId >= manifest.chunkCount) {
+        return;
+      }
+
+      PeerInfo? targetPeer;
+      for (final peer in swarmPeers) {
+        if (peer.peerId == senderPeerId) {
+          targetPeer = peer;
+          break;
+        }
+      }
+      if (targetPeer != null) {
+        targetPeer.markChunkAvailableForFile(manifest.fileId, chunkId);
+        targetPeer.touch();
+        if (targetPeer.connectionStatus == 'stale') {
+          targetPeer.connectionStatus = 'available';
+        }
+      }
+      PeerManager().addPeerChunk(senderPeerId, chunkId);
+    } else if (type == WsEventTypes.receiverFailed ||
+        type == WsEventTypes.transferFailed ||
+        type == WsEventTypes.transferCancelled) {
+      if (senderPeerId == coordinatorPeerId) return;
+      for (final peer in swarmPeers) {
+        if (peer.peerId == senderPeerId) {
+          peer.connectionStatus = 'disconnected';
+          break;
+        }
+      }
+    }
+  }
+
   Future<void> dispose() async {
+    _unsubscribeFromSwarmEvents();
     _progressTimer?.cancel();
     await _progressController.close();
     await _writerSession.close();
