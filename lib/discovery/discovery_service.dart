@@ -383,7 +383,7 @@ class DiscoveryService {
             discovered[reply.peerId!] = PeerInfo(
               peerId: reply.peerId!,
               deviceName: reply.deviceName ?? 'FluxShare Device',
-              platform: reply.platform ?? 'android',
+              platform: reply.platform ?? 'unknown',
               ip: resolvedIp,
               httpPort: reply.port ?? 8080,
               webSocketPort: reply.port ?? 8080,
