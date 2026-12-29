@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'platform_capabilities.dart';
 import 'platform_info.dart';
+import 'windows_storage_diagnostics_adapter.dart';
 
 /// Shared Android MethodChannel names preserved for backward compatibility.
 const String kAndroidBackgroundServiceChannel =
@@ -388,6 +389,9 @@ class PlatformAdapterFactory {
   }
 
   static StorageDiagnosticsAdapter createStorageDiagnosticsAdapter() {
+    if (PlatformInfo.isWindows) {
+      return WindowsStorageDiagnosticsAdapter();
+    }
     return const DefaultStorageDiagnosticsAdapter();
   }
 }
