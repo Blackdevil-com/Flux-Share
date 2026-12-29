@@ -491,3 +491,23 @@ Tests:
 - Builds: Android debug APK (4.3s), Android release APK (22.8 MB, 2.6s), Windows debug exe (16.5s), Windows release exe (31.5s) — all succeeded.
 - pubspec.lock: unchanged.
 Status: DONE (pending live physical-device re-test with freshly built binaries).
+
+Iteration 29 — 800 MB Large-File Transfer Matrix & Confirmed Sender Statistics Sync
+Branch: fix/ucb1-and-sender-pause
+Base: 179ed126c8a6a95a2062e37486c9c700c3776a49
+Files modified:
+- lib/transfer/batch_transfer_coordinator.dart
+- lib/transfer/transfer_session_manager.dart
+- lib/transfer/chunk_downloader.dart
+- test/ucb1_pause_and_statistics_regression_test.dart
+- test/large_file_800mb_investigation_test.dart
+- docs/LARGE_FILE_TRANSFER_AND_SENDER_STATISTICS_FIX_REPORT.md
+- docs/ralph/progress.txt
+Summary:
+- Ran deterministic real-pipeline loopback matrix across 100 MB, 150 MB (seq + ucb1), 200 MB, 300 MB, 500 MB, 800 MB (seq + ucb1), and 850 MB (ucb1). All 9/9 passed with full whole-file SHA-256 verification and zero HTTP 404 errors (800 MB manifest is 25,820 bytes; 4 MB chunk size works cleanly).
+- Identified exact literal source of 'No active batch' 404 string: LocalServer GET /chunk/<chunkId> fallback when _activeBatchId == null. Added structured [FluxShare-Batch] diagnostic logs ([CHUNK_404], [RX_COMPLETE], [TX_COMPLETE_ACK]).
+- Fixed sender statistics divergence by sending receiver-confirmed durationMs, elapsedSeconds, bytesTransferred, and averageSpeedMbPerSec inside BatchTransferCoordinator's TRANSFER_COMPLETED payload and adopting them in TransferSessionManager (with fallback to host active elapsed timer for older peers).
+Tests:
+- Large-file matrix test (100-850 MB): 9/9 runs passed with SHA-256 verification.
+- Focused regression suites (6 files): 27/27 passed.
+Status: DONE (pending live physical-device re-test with freshly built binaries).

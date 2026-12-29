@@ -203,6 +203,54 @@ void main() {
       expect(snap.formattedAverageSpeed, endsWith('MB/s'));
       expect(snap.formattedAverageSpeed, isNot('Completed'));
     });
+
+    test('sender adopts confirmed receiver duration and average speed from TRANSFER_COMPLETED', () async {
+      final sourceFile = File('${tempDir.path}/stats_sync.bin');
+      await sourceFile.writeAsBytes(Uint8List.fromList(List.filled(1024 * 64, 9)));
+      final manifest = await ManifestService.generateManifest(
+        sourceFile,
+        fileId: 'file_stats_sync',
+        chunkSize: 16 * 1024,
+      );
+      server.replaceBatchManifests('batch_stats_sync', [(manifest: manifest, file: sourceFile)]);
+      final batchManifest = BatchManifest(batchId: 'batch_stats_sync', manifests: [manifest]);
+      const receiver = Device(
+        id: 'peer_rx_stats',
+        name: 'Android Receiver',
+        platform: DevicePlatform.Android,
+        isAvailable: true,
+        signalStrength: 4,
+        ip: '127.0.0.1',
+      );
+
+      final manager = TransferSessionManager.instance;
+      await manager.startHostSession(
+        server: server,
+        batchManifest: batchManifest,
+        receivers: [receiver],
+        roomPin: '5678',
+      );
+
+      // Sender must NOT complete before receiver confirms 100% + verified bytes.
+      expect(manager.currentSnapshot!.isCompleted, isFalse);
+
+      server.notifyControlListenersForTesting({
+        'type': 'TRANSFER_COMPLETED',
+        'sessionId': 'batch_stats_sync',
+        'peerId': 'peer_rx_stats',
+        'fileId': manifest.fileId,
+        'durationMs': 18500,
+        'elapsedSeconds': 18,
+        'averageSpeedMbPerSec': 8.2,
+      });
+
+      final snap = manager.currentSnapshot!;
+      expect(snap.isCompleted, isTrue);
+      expect(snap.elapsedSeconds, 18);
+      expect(snap.formattedDuration, '00:18');
+      expect(snap.averageSpeedMbPerSec, closeTo(8.2, 0.001));
+      expect(snap.formattedAverageSpeed, '8.2 MB/s');
+    });
   });
 
   group('Scheduler parity: UCB1 vs Sequential vs RoundRobin loopback transfer', () {

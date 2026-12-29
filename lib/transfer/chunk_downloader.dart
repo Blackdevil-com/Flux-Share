@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import '../file/chunk_manager.dart';
 import '../models/chunk.dart';
 import '../models/peer.dart';
@@ -130,6 +131,12 @@ class ChunkDownloader {
         final errorMsg = detail.isNotEmpty
             ? 'HTTP ${response.statusCode} from ${peer.peerId}: $detail'
             : 'HTTP ${response.statusCode} from ${peer.peerId}';
+        if (response.statusCode == HttpStatus.notFound) {
+          debugPrint(
+            '[FluxShare-Batch] [CHUNK_404] peer=${peer.peerId} fileId=$fileId '
+            'chunkId=${chunkMeta.chunkId} legacyFallback=$allowLegacyFallback detail="$detail"',
+          );
+        }
         return ChunkDownloadResult(
           chunkId: chunkMeta.chunkId,
           success: false,

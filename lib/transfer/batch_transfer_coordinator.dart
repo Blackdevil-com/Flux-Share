@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import '../models/device.dart';
 import '../models/file_info.dart';
 import '../models/manifest.dart';
@@ -112,7 +113,18 @@ class BatchTransferCoordinator {
   bool _isCancelled = false;
   bool _isPaused = false;
   int _currentIndex = 0;
+  DateTime? _batchStartedAt;
+  DateTime? _pausedAt;
+  Duration _totalPausedDuration = Duration.zero;
   Completer<bool>? _batchCompleter;
+
+  Duration _activeElapsedDuration([DateTime? now]) {
+    final started = _batchStartedAt;
+    if (started == null) return Duration.zero;
+    final end = _pausedAt ?? (now ?? DateTime.now());
+    final raw = end.difference(started) - _totalPausedDuration;
+    return raw.isNegative ? Duration.zero : raw;
+  }
 
   BatchTransferCoordinator({
     required this.batchId,
@@ -155,6 +167,9 @@ class BatchTransferCoordinator {
     if (_isCancelled) return false;
     _batchCompleter = Completer<bool>();
     _isPaused = false;
+    _batchStartedAt = DateTime.now();
+    _pausedAt = null;
+    _totalPausedDuration = Duration.zero;
 
     _emitProgress();
     unawaited(_processQueue());
@@ -361,6 +376,7 @@ class BatchTransferCoordinator {
 
   void pause() {
     _isPaused = true;
+    _pausedAt ??= DateTime.now();
     if (_currentIndex < items.length) {
       items[_currentIndex].engine?.pause();
     }
@@ -369,6 +385,10 @@ class BatchTransferCoordinator {
 
   void resume() {
     _isPaused = false;
+    if (_pausedAt != null) {
+      _totalPausedDuration += DateTime.now().difference(_pausedAt!);
+      _pausedAt = null;
+    }
     if (_currentIndex < items.length) {
       items[_currentIndex].engine?.resume();
     }
@@ -511,10 +531,25 @@ class BatchTransferCoordinator {
       });
 
       if (isAllCompleted && !_isCancelled) {
+        final activeElapsed = _activeElapsedDuration();
+        final avgSpeed = activeElapsed.inMicroseconds > 0 && totalBytes > 0
+            ? (totalBytes / (1024 * 1024)) /
+                (activeElapsed.inMicroseconds / 1000000.0)
+            : 0.0;
+        debugPrint(
+          '[FluxShare-Batch] [RX_COMPLETE] batchId=$batchId peerId=$localPeerId '
+          'bytes=$totalBytes elapsedMs=${activeElapsed.inMilliseconds} '
+          'avgSpeedMbPerSec=${avgSpeed.toStringAsFixed(2)}',
+        );
         webSocketService!.send({
           'type': 'TRANSFER_COMPLETED',
           'sessionId': batchId,
           'peerId': localPeerId,
+          'bytesTransferred': totalBytes,
+          'totalBytes': totalBytes,
+          'durationMs': activeElapsed.inMilliseconds,
+          'elapsedSeconds': activeElapsed.inSeconds,
+          'averageSpeedMbPerSec': avgSpeed.isFinite ? avgSpeed : 0.0,
         });
       }
     }

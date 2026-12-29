@@ -170,6 +170,8 @@ class TransferSessionManager {
   DateTime? _pausedAt;
   Duration _totalPausedDuration = Duration.zero;
   DateTime? _sessionCompletedAt;
+  Duration? _confirmedReceiverDuration;
+  double? _confirmedReceiverAverageSpeed;
 
   Duration _activeElapsedDuration([DateTime? now]) {
     final started = _sessionStartedAt;
@@ -246,6 +248,8 @@ class TransferSessionManager {
     _pausedAt = null;
     _totalPausedDuration = Duration.zero;
     _sessionCompletedAt = null;
+    _confirmedReceiverDuration = null;
+    _confirmedReceiverAverageSpeed = null;
     for (final r in receivers) {
       _hostReceiverProgress[r.id] = 0.0;
       _hostReceiverBytes[r.id] = 0;
@@ -325,6 +329,8 @@ class TransferSessionManager {
     _pausedAt = null;
     _totalPausedDuration = Duration.zero;
     _sessionCompletedAt = null;
+    _confirmedReceiverDuration = null;
+    _confirmedReceiverAverageSpeed = null;
     _activeCoordinator = coordinator;
     _activeBatchManifest = batchManifest;
     _activeFileInfo =
@@ -376,6 +382,8 @@ class TransferSessionManager {
     _pausedAt = null;
     _totalPausedDuration = Duration.zero;
     _sessionCompletedAt = null;
+    _confirmedReceiverDuration = null;
+    _confirmedReceiverAverageSpeed = null;
     _activeSingleEngine = engine;
     _activeManifest = manifest;
     _activeFileInfo = fileInfo;
@@ -634,6 +642,22 @@ class TransferSessionManager {
         _hostReceiverBytes[peerId] = _activeBatchManifest!.totalBytes;
         _hostReceiverCompletedCount[peerId] = _activeBatchManifest!.totalFiles;
       }
+      final rawDurationMs = (msg['durationMs'] as num?)?.toInt();
+      final rawElapsedSeconds = (msg['elapsedSeconds'] as num?)?.toInt();
+      final rawAvgSpeed = (msg['averageSpeedMbPerSec'] as num?)?.toDouble();
+      if (rawDurationMs != null && rawDurationMs > 0) {
+        _confirmedReceiverDuration = Duration(milliseconds: rawDurationMs);
+      } else if (rawElapsedSeconds != null && rawElapsedSeconds > 0) {
+        _confirmedReceiverDuration = Duration(seconds: rawElapsedSeconds);
+      }
+      if (rawAvgSpeed != null && rawAvgSpeed.isFinite && rawAvgSpeed > 0) {
+        _confirmedReceiverAverageSpeed = rawAvgSpeed;
+      }
+      debugPrint(
+        '[FluxShare-Batch] [TX_COMPLETE_ACK] sessionId=${_activeBatchManifest?.batchId} '
+        'peerId=$peerId fileId=$fileId bytes=${_hostReceiverBytes[peerId]} '
+        'rxDurationMs=$rawDurationMs rxAvgSpeed=${rawAvgSpeed?.toStringAsFixed(2)}',
+      );
       _updateHostSnapshot();
     } else if (type == 'RECEIVER_JOINED' || type == 'RECEIVER_READY') {
       if (!_hostReceiverProgress.containsKey(peerId)) {
@@ -817,17 +841,22 @@ class TransferSessionManager {
           _hostReceiverCompletedCount.values.reduce(min).clamp(0, totalFiles);
     }
 
-    final activeElapsed = _activeElapsedDuration(now);
+    final activeElapsed = (isAllCompleted && _confirmedReceiverDuration != null)
+        ? _confirmedReceiverDuration!
+        : _activeElapsedDuration(now);
     final avgSpeedBytes = isAllCompleted
         ? totalBytes
         : (totalBytesDelivered > 0 ? bytesTransferred : 0);
-    final averageSpeedMbPerSec =
-        TransferProgressSnapshot.computeAverageSpeedMbPerSec(
-      totalBytes: isAllCompleted ? totalBytes : avgSpeedBytes,
-      elapsed: activeElapsed,
-      fallbackSpeedMbPerSec:
-          _lastEffectiveSpeed > 0 ? _lastEffectiveSpeed : effectiveSpeed,
-    );
+    final averageSpeedMbPerSec = (isAllCompleted &&
+            _confirmedReceiverAverageSpeed != null &&
+            _confirmedReceiverAverageSpeed! > 0)
+        ? _confirmedReceiverAverageSpeed!
+        : TransferProgressSnapshot.computeAverageSpeedMbPerSec(
+            totalBytes: isAllCompleted ? totalBytes : avgSpeedBytes,
+            elapsed: activeElapsed,
+            fallbackSpeedMbPerSec:
+                _lastEffectiveSpeed > 0 ? _lastEffectiveSpeed : effectiveSpeed,
+          );
 
     _currentSnapshot = TransferProgressSnapshot(
       sessionId: _activeBatchManifest!.batchId,
@@ -1014,6 +1043,8 @@ class TransferSessionManager {
     _pausedAt = null;
     _totalPausedDuration = Duration.zero;
     _sessionCompletedAt = null;
+    _confirmedReceiverDuration = null;
+    _confirmedReceiverAverageSpeed = null;
     _hostCompletedEmitted = false;
     if (_activeServer != null) {
       _activeServer!.removeControlListener(_handleHostControlMessage);
