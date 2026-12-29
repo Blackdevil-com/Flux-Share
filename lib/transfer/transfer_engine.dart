@@ -20,6 +20,8 @@ import '../protocol/protocol_constants.dart';
 import '../scheduler/chunk_scheduler.dart';
 import '../scheduler/round_robin_scheduler.dart';
 import 'chunk_downloader.dart';
+import 'host_recovery_coordinator.dart';
+import 'manifest_replication_service.dart';
 import 'peer_concurrency_manager.dart';
 import 'reservation_manager.dart';
 import 'transfer_metrics_calculator.dart';
@@ -72,6 +74,8 @@ class TransferEngine {
   late final ChunkWriterSession _writerSession;
   late final ChunkDownloader _sharedDownloader;
   late final PeerConcurrencyManager _concurrencyManager;
+  late final HostRecoveryCoordinator _recoveryCoordinator;
+  late final ManifestReplicationService _manifestReplicationService;
   final List<TransferWorker> _workers = [];
 
   final Set<int> _verifiedChunks = {};
@@ -88,11 +92,18 @@ class TransferEngine {
   Timer? _progressTimer;
   StreamSubscription<Map<String, dynamic>>? _wsSubscription;
   bool _isPreviewReady = false;
+  bool _recoveryInProgress = false;
+  late String _activeCoordinatorPeerId;
   TransferFailureReason? _lastFailureReason;
   String? _lastErrorMessage;
 
   TransferFailureReason? get lastFailureReason => _lastFailureReason;
   String? get lastErrorMessage => _lastErrorMessage;
+  bool get isHostLost => _recoveryCoordinator.isHostLost;
+  bool get isRecoveryInProgress => _recoveryInProgress;
+  String get activeCoordinatorPeerId => _activeCoordinatorPeerId;
+  int get recoveryAttempts => _recoveryCoordinator.recoveryAttempts;
+  HostRecoveryCoordinator get recoveryCoordinator => _recoveryCoordinator;
 
   final _progressController = StreamController<TransferProgressEvent>.broadcast();
 
@@ -109,6 +120,8 @@ class TransferEngine {
     this.notifyCompletionOnFinish = true,
     this.allowLegacyFallback = false,
     ChunkScheduler? scheduler,
+    HostRecoveryCoordinator? recoveryCoordinator,
+    ManifestReplicationService? manifestReplicationService,
   }) : scheduler = scheduler ?? RoundRobinScheduler() {
     _reservationManager = ReservationManager();
     _writerSession = ChunkWriterSession(
@@ -117,6 +130,11 @@ class TransferEngine {
     );
     _sharedDownloader = ChunkDownloader();
     _concurrencyManager = PeerConcurrencyManager();
+    _recoveryCoordinator = recoveryCoordinator ??
+        HostRecoveryCoordinator(originalCoordinatorPeerId: coordinatorPeerId);
+    _manifestReplicationService =
+        manifestReplicationService ?? ManifestReplicationService();
+    _activeCoordinatorPeerId = coordinatorPeerId;
 
     for (final c in manifest.chunks) {
       _chunkStates[c.chunkId] = ChunkState.missing;
@@ -324,6 +342,10 @@ class TransferEngine {
 
     // Transport AIMD: Additive Increase on success
     _concurrencyManager.markRequestSuccess(sourcePeerId);
+    if (sourcePeerId == coordinatorPeerId) {
+      _recoveryCoordinator.recordHostHealthy();
+      _activeCoordinatorPeerId = coordinatorPeerId;
+    }
 
     // Provide feedback to active scheduler with exact chunk transfer duration
     scheduler.recordTransferResult(
@@ -397,6 +419,32 @@ class TransferEngine {
     final failures = (_chunkFailureCounts[chunkId] ?? 0) + 1;
     _chunkFailureCounts[chunkId] = failures;
 
+    // Automatic host-disconnection detection must run BEFORE the non-transient
+    // early exit so `connectionRefused` from a dead host triggers failover
+    // into surviving peers instead of immediately aborting the session.
+    final isCoordinatorFailure = sourcePeerId == _activeCoordinatorPeerId;
+    final isReachabilityFailure = failureReason ==
+            TransferFailureReason.connectionRefused ||
+        failureReason == TransferFailureReason.timeoutConnection ||
+        failureReason == TransferFailureReason.timeoutHeaders ||
+        failureReason == TransferFailureReason.timeoutBody ||
+        failureReason == null;
+    if (isCoordinatorFailure &&
+        failureReason == TransferFailureReason.connectionRefused &&
+        _status == TransferStatus.transferring) {
+      _chunkStates[chunkId] = ChunkState.missing;
+      _concurrencyManager.markRequestFailure(
+        sourcePeerId,
+        failureReason: failureReason,
+      );
+      final hostLost = _recoveryCoordinator.recordHostFailure();
+      if (hostLost && !_recoveryInProgress) {
+        unawaited(_triggerHostRecovery());
+      }
+      _emitProgress();
+      return;
+    }
+
     // Fail immediately on non-transient fatal errors (e.g., disk write failure, insufficient space)
     if (failureReason != null && !failureReason.isTransient) {
       _chunkStates[chunkId] = ChunkState.failed;
@@ -404,7 +452,7 @@ class TransferEngine {
       return;
     }
 
-    if (failures >= 5) {
+    if (failures >= 5 && !_recoveryInProgress) {
       _chunkStates[chunkId] = ChunkState.failed;
       _handleFatalError('Chunk $chunkId failed after 5 retry attempts: $reason', failureReason: TransferFailureReason.retriesExhausted);
       return;
@@ -418,6 +466,15 @@ class TransferEngine {
       sourcePeerId,
       failureReason: failureReason,
     );
+
+    if (isCoordinatorFailure && isReachabilityFailure) {
+      final hostLost = _recoveryCoordinator.recordHostFailure();
+      if (hostLost &&
+          !_recoveryInProgress &&
+          _status == TransferStatus.transferring) {
+        unawaited(_triggerHostRecovery());
+      }
+    }
 
     // Provide feedback to active scheduler (e.g. UCB1 penalty)
     scheduler.recordTransferResult(
@@ -729,7 +786,114 @@ class TransferEngine {
     }
   }
 
+  /// Executes single-flight automatic host-disconnection recovery:
+  /// 1. Marks the unreachable coordinator disconnected in [swarmPeers].
+  /// 2. Synchronizes chunk availability (`GET /peer`) and validates manifest
+  ///    compatibility (`GET /file/<fileId>/manifest`) from surviving peers.
+  /// 3. Deterministically elects a recovery coordinator and verifies every
+  ///    missing chunk is held by at least one surviving peer.
+  /// 4. Resets per-chunk retry budgets so existing workers resume seamlessly
+  ///    through [TransferEngine] and its 3-tier SHA-256 verification gate.
+  Future<void> _triggerHostRecovery() async {
+    if (_recoveryInProgress || _status != TransferStatus.transferring) return;
+    _recoveryInProgress = true;
+    try {
+      final failedHostId = _activeCoordinatorPeerId;
+      for (final peer in swarmPeers) {
+        if (peer.peerId == failedHostId) {
+          peer.connectionStatus = 'disconnected';
+        }
+      }
+
+      final missingChunks = _chunkStates.entries
+          .where((e) => e.value != ChunkState.completed)
+          .map((e) => e.key)
+          .toSet();
+      if (missingChunks.isEmpty) return;
+
+      bool manifestValidated = false;
+      for (final peer in List<PeerInfo>.of(swarmPeers)) {
+        if (_status != TransferStatus.transferring) return;
+        if (peer.peerId == failedHostId ||
+            peer.peerId == coordinatorPeerId ||
+            peer.connectionStatus == 'disconnected') {
+          continue;
+        }
+        await _manifestReplicationService.syncPeerChunkAvailability(
+          peer: peer,
+          manifest: manifest,
+        );
+        if (!manifestValidated && peer.connectionStatus != 'disconnected') {
+          final verified =
+              await _manifestReplicationService.fetchManifestFromPeer(
+            peer: peer,
+            fileId: manifest.fileId,
+            expectedManifest: manifest,
+          );
+          if (verified != null) {
+            manifestValidated = true;
+          }
+        }
+      }
+
+      if (_status != TransferStatus.transferring) return;
+
+      final assessment = _recoveryCoordinator.assessRecoverability(
+        fileId: manifest.fileId,
+        missingChunks: missingChunks,
+        candidates: swarmPeers,
+        localPeerId: localPeerId,
+        localVerifiedChunks: _verifiedChunks,
+      );
+
+      if (!assessment.canRecover) {
+        final sorted = assessment.unrecoverableChunks.toList()..sort();
+        _handleFatalError(
+          'Host disconnected and chunks $sorted are unavailable from surviving peers.',
+          failureReason: TransferFailureReason.connectionRefused,
+        );
+        return;
+      }
+
+      if (!_recoveryCoordinator.beginRecovery(assessment)) {
+        _handleFatalError(
+          'Host recovery attempts exhausted.',
+          failureReason: TransferFailureReason.retriesExhausted,
+        );
+        return;
+      }
+
+      if (assessment.electedCoordinatorPeerId != null) {
+        _activeCoordinatorPeerId = assessment.electedCoordinatorPeerId!;
+      }
+
+      for (final cid in assessment.recoverableChunks) {
+        _chunkFailureCounts[cid] = 0;
+      }
+      _emitProgress();
+    } finally {
+      _recoveryInProgress = false;
+    }
+  }
+
+  /// Exposes chunk failure handling for deterministic lifecycle testing.
+  @visibleForTesting
+  void handleChunkFailureForTest(
+    int chunkId,
+    String sourcePeerId,
+    String reason, {
+    TransferFailureReason? failureReason,
+  }) {
+    _handleChunkFailure(
+      chunkId,
+      sourcePeerId,
+      reason,
+      failureReason: failureReason,
+    );
+  }
+
   Future<void> dispose() async {
+    _recoveryInProgress = false;
     _unsubscribeFromSwarmEvents();
     _progressTimer?.cancel();
     await _progressController.close();

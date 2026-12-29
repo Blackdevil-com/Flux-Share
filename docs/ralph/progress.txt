@@ -399,3 +399,17 @@ Files Created:
 Summary: Added ManifestReplicationService (manifest validation, compatibility checks, peer replication, and GET /peer chunk availability sync) and HostRecoveryCoordinator (thresholded host-loss detection, deterministic coordinator election, explicit unrecoverableChunks reporting, and bounded recovery attempts), verified with a real 3-node loopback HOST -> A -> (host stop) -> B integration test. Zero Protocol v1 or LocalServer changes required. Preserved all uncommitted DEVICE_IDENTITY diagnostics and generated files.
 Tests: 5/5 focused recovery tests passed; 376/376 full suite passed; flutter analyze: 0 errors, 1 existing warning, 69 infos; Android debug APK (3.0s) & Windows debug exe (8.7s) succeeded; pubspec.lock unchanged.
 Status: DONE (verified locally via loopback; pending UI failover wiring and physical LAN test).
+
+---
+Iteration: 23
+Task: PHASE-14-LIVE-SESSION-RECOVERY
+Branch: feature/live-session-recovery
+Base Commit: d930740f18620173f918a0290800791cb0da3d96
+Files Created:
+- test/live_session_recovery_test.dart
+- docs/LIVE_SESSION_RECOVERY_INTEGRATION_REPORT.md
+Files Modified:
+- lib/transfer/transfer_engine.dart
+Summary: Integrated HostRecoveryCoordinator and ManifestReplicationService directly into TransferEngine's live lifecycle with single-flight automatic failover, deterministic coordinator election, GET /peer chunk sync, manifest validation, explicit unrecoverable-chunk failure reporting, and clean disposal. Verified via real 3-node automatic loopback failover (no manual recovery invocation). Zero Protocol v1, scheduler, AIMD, writer, or UI changes.
+Tests: 10/10 focused recovery+forwarding tests passed; 378/379 full suite (only a Windows tearDown PathAccessException in live_session_recovery_test.dart, fixed with retry and re-verified 3/3); flutter analyze: 0 errors, 1 existing warning, 69 infos; Android debug APK (3.2s) & Windows debug exe (12.9s) succeeded; pubspec.lock unchanged.
+Status: DONE (verified locally via live loopback; pending physical LAN test).
