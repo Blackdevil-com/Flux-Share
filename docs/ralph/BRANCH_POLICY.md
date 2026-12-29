@@ -63,7 +63,32 @@ If the active branch does not match, or unexpected uncommitted changes exist, **
 
 ---
 
-## 5. Session Completion Hand-Off
+## 5. Mandatory Automatic Push After Every Commit
+
+**Every successful commit MUST be followed by an automatic push of that committed branch to `origin`.**
+
+Required sequence for every commit:
+
+1. Verify the current branch matches the active task branch (never a protected branch).
+2. Inspect changes and stage only intended files.
+3. Run the required validation checks.
+4. Create the commit with a clear message.
+5. Immediately push **only the branch that was just committed** to `origin` (`git push -u origin <active-branch>` or `git push origin <active-branch>`).
+6. Verify that the remote branch points to the new commit (`git ls-remote --heads origin <active-branch>`).
+7. Report both the commit hash and the remote push verification.
+
+Safety rules:
+
+- **NEVER** force-push.
+- **NEVER** overwrite divergent remote history.
+- **NEVER** silently skip a failed push — if a push fails, report the exact reason and **STOP** for user intervention.
+- **NEVER** push unrelated branches during an ordinary commit.
+- **Do NOT** install a Git `post-commit` hook that could push unvalidated intermediate commits; pushing is an explicit mandatory step in the documented workflow.
+- Preserve all branch isolation and protected-branch rules; never automatically merge or delete branches.
+
+---
+
+## 6. Session Completion Hand-Off
 
 When all tasks in `docs/ralph/PRD.md` for the active branch are `DONE` or `BLOCKED`:
 
