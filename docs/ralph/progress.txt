@@ -225,3 +225,46 @@ STATUS: AUDIT_COMPLETE_AWAITING_REVIEW
   - `pubspec.lock`: unchanged
 - Deferred (PENDING NATIVE LINUX TESTING):
   - Native Linux build, GTK launch, Linux <-> Android, Linux <-> Windows, Linux <-> Linux transfers.
+
+================================================================================
+SESSION: phase-6-macos-ios-audit
+BRANCH: feature/linux-desktop-support
+BASE: 60e2969
+STATUS: AUDIT_COMPLETE_AWAITING_REVIEW
+================================================================================
+
+[2026-12-29] Iteration 13 — Phase 6 macOS & iOS Support Readiness Audit (Read-Only)
+- Task ID: APPLE-AUDIT-001
+- Files created/modified (uncommitted — awaiting review):
+  - docs/MACOS_IOS_SUPPORT_AUDIT.md (created)
+  - docs/ralph/progress.txt (appended this entry)
+- Key findings:
+  - `ios/` runner exists with `NSLocalNetworkUsageDescription`, `NSBonjourServices`, `UIFileSharingEnabled`, and `LSSupportsOpeningDocumentsInPlace`; `ios/Podfile` and `macos/` runner are missing.
+  - All active plugins support macOS & iOS (`permission_handler` has no macOS impl, 0 call sites in `lib/`).
+  - macOS BSD `df` does NOT support `-B1`; use `df -k -P` (1024-byte blocks).
+  - iOS cannot spawn `df` inside sandbox; needs Swift MethodChannel or explicit unsupported status.
+  - iOS 14+ UDP broadcast requires `com.apple.developer.networking.multicast` entitlement.
+  - Recommend excluding `awdl`, `llw`, `anpi`, `bridge` in `NetworkUtils`.
+- Remaining work:
+  - Human review and approval before creating implementation branch.
+
+[2026-12-29] Iteration 14 — Phase 6 macOS & iOS Compatibility Implementation
+- Task ID: APPLE-001
+- Branch: feature/macos-ios-support (base: feature/linux-desktop-support @ 60e2969)
+- Files created/modified:
+  - macos/ (Flutter runner generated; PRODUCT_NAME=FluxShare; sandbox entitlements & NSLocalNetworkUsageDescription)
+  - .metadata (preserved android, windows, linux; added macos)
+  - lib/platform/macos_storage_diagnostics_adapter.dart (created — BSD df -k -P)
+  - lib/platform/platform_adapters.dart (wired MacosStorageDiagnosticsAdapter)
+  - lib/network/network_utils.dart (added awdl, llw, anpi, bridge exclusions)
+  - test/macos_ios_support_test.dart (created — 12 unit tests)
+  - docs/MACOS_IOS_SUPPORT_AUDIT.md (updated with implementation & validation results)
+- Validation results:
+  - Focused macOS/iOS + Linux + Windows network tests: 32 / 32 passed
+  - Full test suite (49 files): 334 / 334 passed (01:23)
+  - `flutter analyze --no-pub`: 0 errors, 1 existing warning, 67 infos
+  - `flutter build apk --debug --no-pub`: succeeded (17.9s)
+  - `flutter build windows --debug --no-pub`: succeeded (12.2s)
+  - `pubspec.lock`: unchanged
+- Deferred (PENDING APPLE HARDWARE):
+  - Native macOS/iOS builds, pod install, Local Network/multicast entitlement tests, and live Apple LAN transfers.

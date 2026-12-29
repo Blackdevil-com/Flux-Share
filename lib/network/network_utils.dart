@@ -126,6 +126,10 @@ class NetworkUtils {
         name.startsWith('radio') ||
         name.startsWith('ipsec') ||
         name.startsWith('vboxnet') ||
+        name.startsWith('awdl') ||
+        name.startsWith('llw') ||
+        name.startsWith('anpi') ||
+        name.startsWith('bridge') ||
         name.startsWith('vethernet') ||
         name.startsWith('virtualbox') ||
         name.startsWith('vmware') ||
