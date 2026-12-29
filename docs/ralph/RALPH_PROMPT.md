@@ -44,7 +44,13 @@ Before editing any file, read:
    - Android build (only when required): `flutter build apk --debug`
    - Never claim a command passed unless it was actually executed and exited `0`.
 7. **Review** the diff (`git status` and `git diff`). Ensure no unrelated files, secrets, or generated build artifacts are included.
-8. **Append** a new entry to `docs/ralph/progress.txt` (never delete or rewrite prior entries) recording:
+8. **Commit & Automatically Push:**
+   - Stage only the intended files for the active branch and create a clear commit.
+   - Immediately push **only that committed branch** to `origin` (`git push -u origin <active-branch>`).
+   - Verify the remote commit hash with `git ls-remote --heads origin <active-branch>`.
+   - Never force-push, never overwrite divergent remote history, and never silently skip a failed push (if a push fails, stop and report the exact reason).
+   - Do NOT rely on or install a Git `post-commit` hook.
+9. **Append** a new entry to `docs/ralph/progress.txt` (never delete or rewrite prior entries) recording:
    - Iteration number
    - Current task ID
    - Files modified
@@ -52,10 +58,10 @@ Before editing any file, read:
    - Tests executed & exact results
    - Problems discovered
    - Remaining work
-9. **Update** the task status in `docs/ralph/PRD.md`:
-   - `DONE` only when every acceptance criterion and required check has passed.
-   - `BLOCKED` if it cannot be completed safely, with a concrete explanation.
-10. **Stop or Continue:**
+10. **Update** the task status in `docs/ralph/PRD.md`:
+    - `DONE` only when every acceptance criterion and required check has passed.
+    - `BLOCKED` if it cannot be completed safely, with a concrete explanation.
+11. **Stop or Continue:**
     - If all tasks for the active branch are `DONE` or `BLOCKED`, or iteration `8` is reached, produce the Branch Completion Report and **STOP**.
     - Do not start another branch automatically.
     - Do not merge any branch.
