@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import '../scheduler/chunk_scheduler.dart';
 import '../scheduler/round_robin_scheduler.dart';
@@ -16,13 +17,15 @@ class AppSettings {
   AppSettings._internal();
 
   bool _isInitialized = false;
+  File? _settingsFileOverride;
 
   String _deviceName = 'FluxShare Device';
   bool _autoAccept = false;
   int _maxParallelConnections = 5;
   bool _showNotifications = true;
   String _customDownloadPath = '';
-  String _schedulerMode = 'round-robin'; // "round-robin", "sequential-priority", "ucb1-adaptive"
+  String _schedulerMode =
+      'round-robin'; // "round-robin", "sequential-priority", "ucb1-adaptive"
 
   String get deviceName => _deviceName;
   bool get autoAccept => _autoAccept;
@@ -39,10 +42,16 @@ class AppSettings {
       if (await file.exists()) {
         final content = await file.readAsString();
         final map = jsonDecode(content) as Map<String, dynamic>;
-        _deviceName = map['deviceName'] as String? ?? _deviceName;
+        final storedName = (map['deviceName'] as String?)?.trim();
+        if (storedName != null && storedName.isNotEmpty) {
+          _deviceName = storedName;
+        }
         _autoAccept = map['autoAccept'] as bool? ?? _autoAccept;
-        _maxParallelConnections = (map['maxParallelConnections'] as num?)?.toInt() ?? _maxParallelConnections;
-        _showNotifications = map['showNotifications'] as bool? ?? _showNotifications;
+        _maxParallelConnections =
+            (map['maxParallelConnections'] as num?)?.toInt() ??
+                _maxParallelConnections;
+        _showNotifications =
+            map['showNotifications'] as bool? ?? _showNotifications;
         _customDownloadPath = map['customDownloadPath'] as String? ?? '';
         _schedulerMode = map['schedulerMode'] as String? ?? _schedulerMode;
       }
@@ -103,7 +112,20 @@ class AppSettings {
     }
   }
 
+  @visibleForTesting
+  void resetForTesting({File? settingsFile}) {
+    _isInitialized = false;
+    _settingsFileOverride = settingsFile;
+    _deviceName = 'FluxShare Device';
+    _autoAccept = false;
+    _maxParallelConnections = 5;
+    _showNotifications = true;
+    _customDownloadPath = '';
+    _schedulerMode = 'round-robin';
+  }
+
   Future<File> _getSettingsFile() async {
+    if (_settingsFileOverride != null) return _settingsFileOverride!;
     final dir = await getApplicationDocumentsDirectory();
     return File('${dir.path}/fluxshare_app_settings.json');
   }

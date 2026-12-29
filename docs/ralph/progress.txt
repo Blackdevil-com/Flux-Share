@@ -325,3 +325,18 @@ STATUS: AUDIT_COMPLETE_AWAITING_REVIEW
   - `flutter build apk --debug --no-pub`: succeeded (20.3s)
   - `flutter build windows --debug --no-pub`: succeeded (13.4s)
   - `pubspec.lock`: unchanged
+
+---
+Iteration: 18
+Task: CUSTOM-DEVICE-NAME-PROPAGATION-FIX
+Branch: feature/macos-ios-support
+Base Commit: 9ffafbd676f93ac33ba6ed54e5faa95b22aabb59
+Files Created:
+- test/custom_device_name_propagation_test.dart
+- docs/CUSTOM_DEVICE_NAME_PROPAGATION_FIX_REPORT.md
+Files Modified:
+- lib/models/app_settings.dart
+- lib/screens/receive_file/receive_file_screen.dart
+Summary: Made AppSettings.deviceName authoritative in ReceiveFileScreen (_joinRoom and _joinRoomDirect) so custom names like "Ken" always propagate into localServer.localDeviceName, RECEIVER_JOINED, and RECEIVER_READY without being overwritten by OS names or generic placeholders. Added blank-name guard on AppSettings.init() and @visibleForTesting resetForTesting({File? settingsFile}).
+Tests: 16/16 focused tests passed (custom_device_name_propagation_test, app_settings_test, receiver_device_identity_test). Full suite, analyzer, Android & Windows builds run prior to commit.
+Status: DONE (pending physical Android APK reinstall for live cross-device verification).

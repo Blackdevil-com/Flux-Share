@@ -10,6 +10,7 @@ import '../../network/http_client.dart';
 import '../../network/network_utils.dart';
 import '../../network/local_server.dart';
 import '../../network/websocket_service.dart';
+import '../../services/device_identity_service.dart';
 import '../../services/storage_diagnostics_service.dart';
 import '../../services/storage_path_service.dart';
 import '../../transfer/batch_transfer_coordinator.dart';
@@ -55,7 +56,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
   String _formatBytes(int bytes) {
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    if (bytes < 1024 * 1024 * 1024)
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
@@ -91,7 +93,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
 
     try {
       final discoveryService = DiscoveryService();
-      final discoveryResult = await discoveryService.discoverRoomResult(pin: pin);
+      final discoveryResult =
+          await discoveryService.discoverRoomResult(pin: pin);
 
       if (!mounted || _connectionGeneration != currentGen) return;
 
@@ -165,13 +168,16 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
       if (result is BatchManifestFetchSuccess) {
         final batch = result.batchManifest;
         _currentBatchManifest = batch;
-        _currentManifest = batch.manifests.isNotEmpty ? batch.manifests.first : null;
+        _currentManifest =
+            batch.manifests.isNotEmpty ? batch.manifests.first : null;
         _discoveredRoom = room;
 
-        final firstManifest = batch.manifests.isNotEmpty ? batch.manifests.first : null;
-        final ext = firstManifest != null && firstManifest.fileName.contains('.')
-            ? firstManifest.fileName.split('.').last.toLowerCase()
-            : '';
+        final firstManifest =
+            batch.manifests.isNotEmpty ? batch.manifests.first : null;
+        final ext =
+            firstManifest != null && firstManifest.fileName.contains('.')
+                ? firstManifest.fileName.split('.').last.toLowerCase()
+                : '';
 
         final fileInfo = FileInfo(
           id: firstManifest?.fileId ?? 'batch',
@@ -187,6 +193,12 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
         // Connect WebSocket early to announce presence and perform handshake
         final localServer = LocalServer();
         await localServer.start();
+        final effectiveDeviceName = DeviceIdentityService.mergeDeviceName(
+          incoming: AppSettings().deviceName,
+          existing: localServer.localDeviceName,
+          fallback: localServer.localDeviceName,
+        );
+        localServer.localDeviceName = effectiveDeviceName;
 
         final wsService = WebSocketService();
         await wsService.connect(
@@ -199,13 +211,14 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
         final localIp = await NetworkUtils.getLocalIpAddress();
         wsService.sendReceiverJoined(
           peerId: localServer.localPeerId,
-          deviceName: localServer.localDeviceName,
+          deviceName: effectiveDeviceName,
           platform: localServer.platform,
           ip: localIp,
         );
 
         final targetDir = await StoragePathService.getReceivedFilesDirectory();
-        final availableSpace = await StorageDiagnosticsService().getAvailableStorageBytes(targetDir.path);
+        final availableSpace = await StorageDiagnosticsService()
+            .getAvailableStorageBytes(targetDir.path);
         final requiredBytes = batch.totalBytes + (20 * 1024 * 1024);
 
         if (availableSpace != null && availableSpace < requiredBytes) {
@@ -226,7 +239,7 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
 
         wsService.sendReceiverReady(
           peerId: localServer.localPeerId,
-          deviceName: localServer.localDeviceName,
+          deviceName: effectiveDeviceName,
           availableStorageBytes: availableSpace,
         );
 
@@ -343,7 +356,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
 
       if (result is BatchManifestFetchSuccess) {
         final batch = result.batchManifest;
-        final firstManifest = batch.manifests.isNotEmpty ? batch.manifests.first : null;
+        final firstManifest =
+            batch.manifests.isNotEmpty ? batch.manifests.first : null;
         final room = DiscoveredRoom(
           roomId: batch.batchId,
           ip: cleanIp,
@@ -355,9 +369,10 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
         _currentManifest = firstManifest;
         _discoveredRoom = room;
 
-        final ext = firstManifest != null && firstManifest.fileName.contains('.')
-            ? firstManifest.fileName.split('.').last.toLowerCase()
-            : '';
+        final ext =
+            firstManifest != null && firstManifest.fileName.contains('.')
+                ? firstManifest.fileName.split('.').last.toLowerCase()
+                : '';
 
         final fileInfo = FileInfo(
           id: firstManifest?.fileId ?? 'batch',
@@ -372,6 +387,12 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
 
         final localServer = LocalServer();
         await localServer.start();
+        final effectiveDeviceName = DeviceIdentityService.mergeDeviceName(
+          incoming: AppSettings().deviceName,
+          existing: localServer.localDeviceName,
+          fallback: localServer.localDeviceName,
+        );
+        localServer.localDeviceName = effectiveDeviceName;
 
         final wsService = WebSocketService();
         await wsService.connect(
@@ -384,13 +405,14 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
         final localIp = await NetworkUtils.getLocalIpAddress();
         wsService.sendReceiverJoined(
           peerId: localServer.localPeerId,
-          deviceName: localServer.localDeviceName,
+          deviceName: effectiveDeviceName,
           platform: localServer.platform,
           ip: localIp,
         );
 
         final targetDir = await StoragePathService.getReceivedFilesDirectory();
-        final availableSpace = await StorageDiagnosticsService().getAvailableStorageBytes(targetDir.path);
+        final availableSpace = await StorageDiagnosticsService()
+            .getAvailableStorageBytes(targetDir.path);
         final requiredBytes = batch.totalBytes + (20 * 1024 * 1024);
 
         if (availableSpace != null && availableSpace < requiredBytes) {
@@ -411,7 +433,7 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
 
         wsService.sendReceiverReady(
           peerId: localServer.localPeerId,
-          deviceName: localServer.localDeviceName,
+          deviceName: effectiveDeviceName,
           availableStorageBytes: availableSpace,
         );
 
@@ -480,7 +502,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
         shape: AppShapes.cardShape,
         title: const Text(
           'Hotspot Direct Connect',
-          style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primaryBlack),
+          style: TextStyle(
+              fontWeight: FontWeight.bold, color: AppColors.primaryBlack),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -564,7 +587,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.backgroundWhite,
         shape: AppShapes.cardShape,
-        title: const Text('Insufficient Storage Space', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Insufficient Storage Space',
+            style: TextStyle(fontWeight: FontWeight.bold)),
         content: Text(
           'This incoming transfer requires ${_formatBytes(requiredBytes)} of free disk space, but only ${_formatBytes(availableBytes)} is available on your device. Please free up space and try again.',
         ),
@@ -609,7 +633,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
 
       final Map<String, Set<int>> hostChunksByFile = {};
       for (final m in batch.manifests) {
-        hostChunksByFile[m.fileId] = Set.from(List.generate(m.chunkCount, (i) => i));
+        hostChunksByFile[m.fileId] =
+            Set.from(List.generate(m.chunkCount, (i) => i));
       }
 
       final hostPeer = PeerInfo(
@@ -738,7 +763,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                               shape: BoxShape.circle,
                               border: Border.all(
                                 color: AppColors.primaryBlack.withOpacity(
-                                  (1.0 - _pulseController.value).clamp(0.0, 1.0),
+                                  (1.0 - _pulseController.value)
+                                      .clamp(0.0, 1.0),
                                 ),
                                 width: 2.0,
                               ),
@@ -751,7 +777,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                               shape: BoxShape.circle,
                               border: Border.all(
                                 color: AppColors.primaryBlack.withOpacity(
-                                  (1.0 - _pulseController.value * 0.8).clamp(0.0, 1.0),
+                                  (1.0 - _pulseController.value * 0.8)
+                                      .clamp(0.0, 1.0),
                                 ),
                                 width: 2.0,
                               ),
@@ -809,7 +836,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                       const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.key_rounded, size: 20, color: AppColors.primaryBlack),
+                          Icon(Icons.key_rounded,
+                              size: 20, color: AppColors.primaryBlack),
                           SizedBox(width: AppSpacing.s8),
                           Text(
                             'Enter Room PIN',
@@ -826,7 +854,9 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                         controller: _pinController,
                         keyboardType: TextInputType.number,
                         maxLength: 4,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly
+                        ],
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontSize: 24,
@@ -847,13 +877,16 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                           fillColor: AppColors.backgroundWhite,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(color: AppColors.borderGray),
+                            borderSide:
+                                const BorderSide(color: AppColors.borderGray),
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(color: AppColors.primaryBlack, width: 2),
+                            borderSide: const BorderSide(
+                                color: AppColors.primaryBlack, width: 2),
                           ),
-                          contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 14),
                         ),
                         onChanged: (val) {
                           setState(() {});
@@ -863,9 +896,10 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                       PrimaryButton(
                         text: _isConnecting ? 'JOINING ROOM...' : 'JOIN ROOM',
                         icon: Icons.login_rounded,
-                        onPressed: (_pinController.text.length == 4 && !_isConnecting)
-                            ? _joinRoom
-                            : null,
+                        onPressed:
+                            (_pinController.text.length == 4 && !_isConnecting)
+                                ? _joinRoom
+                                : null,
                       ),
                       const SizedBox(height: AppSpacing.s12),
                       OutlinedButton.icon(
@@ -890,7 +924,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        onPressed: _isConnecting ? null : _showDirectConnectDialog,
+                        onPressed:
+                            _isConnecting ? null : _showDirectConnectDialog,
                       ),
                     ],
                   ),
@@ -990,7 +1025,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                   decoration: BoxDecoration(
                     color: AppColors.backgroundWhite,
                     borderRadius: AppShapes.cardBorderRadius,
-                    border: Border.all(color: AppColors.primaryBlack, width: 1.5),
+                    border:
+                        Border.all(color: AppColors.primaryBlack, width: 1.5),
                   ),
                   child: Column(
                     children: [
@@ -1003,7 +1039,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                           border: Border.all(color: AppColors.borderGray),
                         ),
                         child: Icon(
-                          _currentBatchManifest != null && _currentBatchManifest!.manifests.length > 1
+                          _currentBatchManifest != null &&
+                                  _currentBatchManifest!.manifests.length > 1
                               ? Icons.folder_copy_rounded
                               : Icons.insert_drive_file_rounded,
                           color: AppColors.primaryBlack,
@@ -1022,7 +1059,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                       ),
                       const SizedBox(height: AppSpacing.s4),
                       Text(
-                        _currentBatchManifest != null && _currentBatchManifest!.manifests.length > 1
+                        _currentBatchManifest != null &&
+                                _currentBatchManifest!.manifests.length > 1
                             ? '${_currentBatchManifest!.totalFiles} files • ${_formatBytes(_currentBatchManifest!.totalBytes)}'
                             : '${_incomingFile.formattedSize} • ${_incomingFile.extension.toUpperCase()}',
                         style: const TextStyle(
@@ -1032,7 +1070,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                         ),
                         textAlign: TextAlign.center,
                       ),
-                      if (_currentBatchManifest != null && _currentBatchManifest!.manifests.length > 1) ...[
+                      if (_currentBatchManifest != null &&
+                          _currentBatchManifest!.manifests.length > 1) ...[
                         const SizedBox(height: 16),
                         const Divider(height: 1, color: AppColors.borderGray),
                         const SizedBox(height: 12),
@@ -1044,22 +1083,28 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                             itemBuilder: (context, idx) {
                               final m = _currentBatchManifest!.manifests[idx];
                               return Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
                                 child: Row(
                                   children: [
-                                    const Icon(Icons.insert_drive_file_outlined, size: 16, color: AppColors.darkGray),
+                                    const Icon(Icons.insert_drive_file_outlined,
+                                        size: 16, color: AppColors.darkGray),
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
                                         m.fileName,
-                                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                                        style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w500),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
                                       _formatBytes(m.fileSize),
-                                      style: const TextStyle(fontSize: 12, color: AppColors.mediumGray),
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.mediumGray),
                                     ),
                                   ],
                                 ),
@@ -1091,7 +1136,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                       const Divider(height: 1, color: AppColors.borderGray),
                       _buildMetadataRow(
                         label: 'Total Size',
-                        value: _formatBytes(_currentBatchManifest?.totalBytes ?? _incomingFile.sizeBytes),
+                        value: _formatBytes(_currentBatchManifest?.totalBytes ??
+                            _incomingFile.sizeBytes),
                         icon: Icons.data_usage_rounded,
                       ),
                       const Divider(height: 1, color: AppColors.borderGray),
@@ -1142,7 +1188,8 @@ class _ReceiveFileScreenState extends State<ReceiveFileScreen>
                       ),
                     ] else ...[
                       PrimaryButton(
-                        text: _currentBatchManifest != null && _currentBatchManifest!.manifests.length > 1
+                        text: _currentBatchManifest != null &&
+                                _currentBatchManifest!.manifests.length > 1
                             ? 'ACCEPT BATCH (${_currentBatchManifest!.totalFiles} FILES)'
                             : 'ACCEPT',
                         icon: Icons.check_circle_outline_rounded,
