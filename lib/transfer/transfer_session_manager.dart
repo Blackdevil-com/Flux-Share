@@ -60,7 +60,11 @@ class TransferProgressSnapshot {
   bool get isCancelled => status == TransferStatus.cancelled;
   bool get isFailed => status == TransferStatus.failed;
   bool get isTransferring => status == TransferStatus.transferring;
-  int get activeReceiverCount => connectedReceivers.where((r) => r.status != ReceiverStatus.disconnected && r.status != ReceiverStatus.failed).length;
+  int get activeReceiverCount => connectedReceivers
+      .where((r) =>
+          r.status != ReceiverStatus.disconnected &&
+          r.status != ReceiverStatus.failed)
+      .length;
 
   String get formattedRemainingTime {
     if (isPaused) return 'Paused';
@@ -176,18 +180,18 @@ class TransferSessionManager {
       _hostReceiverProgress[r.id] = 0.0;
       _hostReceiverBytes[r.id] = 0;
     }
-    final batchTotalBytes = batchManifest.totalBytes;
+    // Always start every receiver at 0% / 0 bytes for a NEW host batch session.
+    // Never inherit stale progressPercent (e.g. 100.0% from a prior transfer)
+    // from LocalServer.connectedReceivers — doing so caused immediate false
+    // "Transfer Complete" and premature clearBatch() -> HTTP 404: No active batch.
     for (final cr in server.connectedReceivers) {
-      final clampedPct = cr.progressPercent.clamp(0.0, 100.0);
-      final clampedBytes = batchTotalBytes > 0
-          ? cr.bytesReceived.clamp(0, batchTotalBytes)
-          : max(0, cr.bytesReceived);
-      _hostReceiverProgress[cr.peerId] = clampedPct;
-      _hostReceiverBytes[cr.peerId] = clampedBytes;
+      _hostReceiverProgress[cr.peerId] = 0.0;
+      _hostReceiverBytes[cr.peerId] = 0;
     }
 
     _activeServer!.addControlListener(_handleHostControlMessage);
-    _serverReceiversSub = _activeServer!.connectedReceiversStream.listen((list) {
+    _serverReceiversSub =
+        _activeServer!.connectedReceiversStream.listen((list) {
       final totalB = _activeBatchManifest?.totalBytes ?? 0;
       for (final cr in list) {
         if (_activeServer?.enableServedBytesAsProgressFallback == true) {
@@ -248,9 +252,8 @@ class TransferSessionManager {
     _isHost = false;
     _activeCoordinator = coordinator;
     _activeBatchManifest = batchManifest;
-    _activeFileInfo = coordinator.items.isNotEmpty
-        ? coordinator.items.first.fileInfo
-        : null;
+    _activeFileInfo =
+        coordinator.items.isNotEmpty ? coordinator.items.first.fileInfo : null;
 
     final totalFiles = coordinator.items.length;
     final totalBytes = coordinator.totalBytes;
@@ -274,7 +277,8 @@ class TransferSessionManager {
     _emitSnapshot();
 
     await BackgroundTransferService.instance.startForeground(
-      title: 'FluxShare — Receiving $totalFiles file${totalFiles > 1 ? 's' : ''}',
+      title:
+          'FluxShare — Receiving $totalFiles file${totalFiles > 1 ? 's' : ''}',
       message: 'Starting parallel download...',
       progress: 0,
       maxProgress: 100,
@@ -324,7 +328,8 @@ class TransferSessionManager {
   void _handleBatchEvent(BatchProgressEvent event) {
     final activeItem = event.items.firstWhere(
       (i) => i.status == TransferStatus.transferring,
-      orElse: () => event.items.isNotEmpty ? event.items.last : event.items.first,
+      orElse: () =>
+          event.items.isNotEmpty ? event.items.last : event.items.first,
     );
 
     final status = event.isCompleted
@@ -400,8 +405,7 @@ class TransferSessionManager {
       totalFiles: 1,
       currentFileName: _activeManifest?.fileName ?? 'File',
       errorMessage: event.errorMessage,
-      peerChunkContributions:
-          _activeSingleEngine?.peerChunkContributions ?? {},
+      peerChunkContributions: _activeSingleEngine?.peerChunkContributions ?? {},
       isPreviewReady: event.isPreviewReady,
     );
     _emitSnapshot();
@@ -455,7 +459,8 @@ class TransferSessionManager {
       final rawBytes = (msg['bytesTransferred'] as num?)?.toInt();
       final rawSpeed = (msg['speedMbPerSec'] as num?)?.toDouble() ??
           (msg['speedMBps'] as num?)?.toDouble() ??
-          (((msg['speedBytesPerSec'] as num?)?.toDouble() ?? 0.0) / (1024 * 1024));
+          (((msg['speedBytesPerSec'] as num?)?.toDouble() ?? 0.0) /
+              (1024 * 1024));
       final completedFiles = (msg['completedFiles'] as num?)?.toInt();
 
       if (completedFiles != null && completedFiles >= 0) {
@@ -466,13 +471,17 @@ class TransferSessionManager {
       }
 
       // Discard invalid / NaN inputs
-      if (rawPercent == null || rawPercent.isNaN || rawPercent.isInfinite || rawPercent < 0.0) return;
+      if (rawPercent == null ||
+          rawPercent.isNaN ||
+          rawPercent.isInfinite ||
+          rawPercent < 0.0) return;
       if (rawSpeed.isNaN || rawSpeed.isInfinite) return;
 
       final totalBytes = _activeBatchManifest?.totalBytes ?? 0;
       final clampedPercent = rawPercent.clamp(0.0, 100.0);
       final clampedBytes = totalBytes > 0
-          ? (rawBytes ?? ((clampedPercent / 100.0) * totalBytes).round()).clamp(0, totalBytes)
+          ? (rawBytes ?? ((clampedPercent / 100.0) * totalBytes).round())
+              .clamp(0, totalBytes)
           : max(0, rawBytes ?? 0);
 
       final currentProgress = _hostReceiverProgress[peerId] ?? 0.0;
@@ -495,12 +504,15 @@ class TransferSessionManager {
       _updateHostSnapshot();
     } else if (type == 'TRANSFER_COMPLETED') {
       final fileId = msg['fileId'] as String?;
-      final isMultiFileBatch = _activeBatchManifest != null && _activeBatchManifest!.totalFiles > 1;
+      final isMultiFileBatch =
+          _activeBatchManifest != null && _activeBatchManifest!.totalFiles > 1;
 
       if (isMultiFileBatch && fileId != null) {
-        final set = _hostReceiverCompletedFiles.putIfAbsent(peerId, () => <String>{});
+        final set =
+            _hostReceiverCompletedFiles.putIfAbsent(peerId, () => <String>{});
         set.add(fileId);
-        _hostReceiverCompletedCount[peerId] = max(_hostReceiverCompletedCount[peerId] ?? 0, set.length);
+        _hostReceiverCompletedCount[peerId] =
+            max(_hostReceiverCompletedCount[peerId] ?? 0, set.length);
         if (set.length < _activeBatchManifest!.totalFiles) {
           // A single file within the multi-file batch completed; do NOT mark the overall receiver completed yet.
           _updateHostSnapshot();
@@ -572,7 +584,8 @@ class TransferSessionManager {
     final totalBytesDelivered =
         _hostReceiverBytes.values.fold(0, (sum, b) => sum + b);
 
-    final reportedSpeed = _hostReceiverSpeed.values.fold(0.0, (sum, s) => sum + s);
+    final reportedSpeed =
+        _hostReceiverSpeed.values.fold(0.0, (sum, s) => sum + s);
     double effectiveSpeed = reportedSpeed;
 
     final now = DateTime.now();
@@ -600,17 +613,28 @@ class TransferSessionManager {
       _lastEffectiveSpeed = effectiveSpeed;
     }
 
-    // Truthful completion decision based on real receiver progress, not clamped display percentage
+    // Truthful completion decision: require every tracked/expected receiver
+    // to report >= 100.0% AND confirmed bytes >= totalBytes (for non-empty files)
+    // so a sender can never declare completion while a receiver is at 0 bytes.
+    bool receiverConfirmedComplete(String id) {
+      final pct = _hostReceiverProgress[id] ?? 0.0;
+      if (pct < 100.0) return false;
+      if (totalBytes > 0) {
+        return (_hostReceiverBytes[id] ?? 0) >= totalBytes;
+      }
+      return true;
+    }
+
     final hasRequiredReceivers = _activeReceivers.isNotEmpty
-        ? expectedPeerIds.every((id) => (_hostReceiverProgress[id] ?? 0.0) >= 100.0)
+        ? expectedPeerIds.every(receiverConfirmedComplete)
         : (connectedPeerIds.isNotEmpty
-            ? connectedPeerIds.every((id) => (_hostReceiverProgress[id] ?? 0.0) >= 100.0)
+            ? connectedPeerIds.every(receiverConfirmedComplete)
             : (_hostReceiverProgress.isNotEmpty &&
-                _hostReceiverProgress.values.every((p) => p >= 100.0)));
+                _hostReceiverProgress.keys.every(receiverConfirmedComplete)));
 
     final isAllCompleted = hasRequiredReceivers &&
         _hostReceiverProgress.isNotEmpty &&
-        _hostReceiverProgress.values.every((p) => p >= 100.0);
+        _hostReceiverProgress.keys.every(receiverConfirmedComplete);
 
     final hasFailed = connected.isNotEmpty &&
         connected.every((r) => r.status == ReceiverStatus.failed);
@@ -650,7 +674,8 @@ class TransferSessionManager {
     if (isAllCompleted) {
       completedFiles = totalFiles;
     } else if (_hostReceiverCompletedCount.isNotEmpty) {
-      completedFiles = _hostReceiverCompletedCount.values.reduce(min).clamp(0, totalFiles);
+      completedFiles =
+          _hostReceiverCompletedCount.values.reduce(min).clamp(0, totalFiles);
     }
 
     _currentSnapshot = TransferProgressSnapshot(

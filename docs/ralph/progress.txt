@@ -425,3 +425,17 @@ Files Created:
 Summary: Added reproducible seeded loopback benchmark suite exercising the real TransferEngine pipeline across balanced_3p, straggler_3p, and uneven_5p profiles (5 reps each, 45/45 SHA-256 verified) comparing RoundRobin, Stationary-UCB1, and Phase 10 Discounted-UCB1. Documented honest VM loopback results, physical LAN benchmark procedure, and architecture limitations (AIMD not DI-injected in TransferEngine).
 Tests: 2/2 benchmark tests passed (45/45 SHA-256 verified); 381/381 full serial suite passed (exit code 0); flutter analyze: 0 errors, 1 existing warning, 69 infos; Release APK (22.8MB, 114.1s) & Release Windows exe (46.1s) succeeded; pubspec.lock unchanged.
 Status: DONE (loopback VM measurements collected; physical LAN Release measurements pending hardware testbed).
+
+---
+Iteration: 25
+Task: FIX-LARGE-FILE-NO-ACTIVE-BATCH-404
+Branch: fix/large-file-no-active-batch
+Base Commit: 4d05623f7e98b41d6bcca2a15a886ef227bbab9f
+Files Created:
+- test/large_file_no_active_batch_fix_test.dart
+- docs/LARGE_FILE_TRANSFER_404_FIX_REPORT.md
+Files Modified:
+- lib/transfer/transfer_session_manager.dart
+Summary: Fixed false sender "Transfer Complete" and premature LocalServer.clearBatch() -> HTTP 404: No active batch by resetting receiver progress/bytes to 0 on TransferSessionManager.startHostSession() (preventing stale 100% inheritance across batches) and requiring confirmed bytes >= totalBytes before declaring completion. Zero 150 MB threshold exists in source. Left Protocol v1, LocalServer (with uncommitted DEVICE_IDENTITY logs), schedulers, AIMD, and UI untouched.
+Tests: 25/25 focused 404/batch/sync tests passed; 384/384 full serial suite passed (exit code 0); flutter analyze: 0 errors, 1 existing warning, 70 infos; Android debug (4.0s) & release (4.1s, 22.8MB) APKs + Windows debug (13.8s) & release (36.2s) exes succeeded; pubspec.lock unchanged.
+Status: DONE (verified locally; pending live 808.4 MB Windows <-> Android re-test).
