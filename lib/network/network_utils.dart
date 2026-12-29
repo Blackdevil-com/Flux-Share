@@ -43,11 +43,11 @@ class NetworkUtils {
 
       for (final iface in interfaces) {
         final name = iface.name.toLowerCase();
-        if (_isExcludedInterface(name)) {
+        if (isExcludedInterface(name)) {
           continue;
         }
 
-        final ifaceBaseScore = _getInterfaceBaseScore(name);
+        final ifaceBaseScore = getInterfaceBaseScore(name);
 
         for (final addr in iface.addresses) {
           final ip = addr.address;
@@ -66,6 +66,10 @@ class NetworkUtils {
             if (ip.startsWith('192.168.43.')) {
               // Standard Android Hotspot subnet
               ipScore += 45;
+            } else if (ip.startsWith('192.168.56.')) {
+              // Default VirtualBox Host-Only subnet on Windows (named "Ethernet N")
+              // Strongly deprioritize so physical Wi-Fi/Ethernet always wins.
+              ipScore -= 90;
             } else if (ip.startsWith('192.168.')) {
               ipScore += 30;
             } else if (ip.startsWith('172.20.10.')) {
@@ -99,7 +103,16 @@ class NetworkUtils {
     }
   }
 
-  static bool _isExcludedInterface(String name) {
+  /// Returns true if [ip] belongs to a known virtual host-only default subnet
+  /// (e.g. VirtualBox Host-Only `192.168.56.0/24`).
+  static bool isLikelyVirtualSubnet(String ip) {
+    return ip.trim().startsWith('192.168.56.');
+  }
+
+  /// Returns true if the network interface name represents a virtual, tunnel,
+  /// VPN, cellular, or host-only adapter that should not be advertised for LAN P2P.
+  static bool isExcludedInterface(String rawName) {
+    final name = rawName.trim().toLowerCase();
     return name.startsWith('dummy') ||
         name.startsWith('tun') ||
         name.startsWith('utun') ||
@@ -113,13 +126,37 @@ class NetworkUtils {
         name.startsWith('radio') ||
         name.startsWith('ipsec') ||
         name.startsWith('vboxnet') ||
+        name.startsWith('vethernet') ||
+        name.startsWith('virtualbox') ||
+        name.startsWith('vmware') ||
+        name.startsWith('vmnet') ||
+        name.startsWith('hyper-v') ||
+        name.startsWith('wsl') ||
         name.startsWith('docker') ||
         name.startsWith('virbr') ||
+        name.startsWith('npcap') ||
+        name.startsWith('tailscale') ||
+        name.startsWith('zerotier') ||
+        name.startsWith('hamachi') ||
+        name.startsWith('wireguard') ||
+        name.startsWith('nordlynx') ||
+        name.startsWith('teredo') ||
+        name.startsWith('isatap') ||
+        name.startsWith('bluetooth') ||
+        name.startsWith('local area connection*') ||
         name.startsWith('sit') ||
-        name.startsWith('gre');
+        name.startsWith('gre') ||
+        name.contains('virtualbox') ||
+        name.contains('vmware') ||
+        name.contains('hyper-v') ||
+        name.contains('host-only') ||
+        name.contains('loopback');
   }
 
-  static int _getInterfaceBaseScore(String name) {
+  /// Returns the base priority score for an interface name across Android, iOS,
+  /// Windows, Linux, and macOS naming conventions.
+  static int getInterfaceBaseScore(String rawName) {
+    final name = rawName.trim().toLowerCase();
     // Android Hotspot / SoftAP interfaces
     if (name.startsWith('ap') ||
         name.startsWith('softap') ||
@@ -129,18 +166,54 @@ class NetworkUtils {
         name.startsWith('rndis')) {
       return 100;
     }
-    // Wi-Fi client and Wi-Fi Direct
+    // Wi-Fi client and Wi-Fi Direct (handles Windows "Wi-Fi", "Wi-Fi 2",
+    // Android "wlan0", Linux "wlp*", macOS "en*" fallback, "Wireless...")
     if (name.startsWith('wlan') ||
         name.startsWith('wl') ||
         name.startsWith('wifi') ||
+        name.startsWith('wi-fi') ||
+        name.contains('wi-fi') ||
+        name.contains('wireless') ||
         name.startsWith('p2p')) {
       return 85;
     }
     // Ethernet
-    if (name.startsWith('eth') || name.startsWith('en')) {
+    if (name.startsWith('eth') ||
+        name.startsWith('en') ||
+        name.startsWith('ethernet')) {
       return 70;
     }
     return 30;
+  }
+
+  /// Returns unique eligible private /24 subnet prefixes for bounded fallback
+  /// discovery scanning, excluding virtual host-only subnets when physical
+  /// LAN/Wi-Fi subnets are available.
+  static Future<List<String>> getEligibleDiscoverySubnetPrefixes({
+    List<String>? candidateIps,
+    int maxSubnets = 2,
+  }) async {
+    final ips = candidateIps ?? await getAllLocalIpAddresses();
+    final physicalPrefixes = <String>[];
+    final fallbackPrefixes = <String>[];
+    final seen = <String>{};
+
+    for (final ip in ips) {
+      if (!isValidIpv4(ip) || !isPrivateIp(ip)) continue;
+      final parts = ip.split('.');
+      final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
+      if (!seen.add(prefix)) continue;
+
+      if (isLikelyVirtualSubnet(ip)) {
+        fallbackPrefixes.add(prefix);
+      } else {
+        physicalPrefixes.add(prefix);
+      }
+    }
+
+    final selected =
+        physicalPrefixes.isNotEmpty ? physicalPrefixes : fallbackPrefixes;
+    return selected.take(maxSubnets).toList();
   }
 
   /// Calculates the subnet broadcast address for the local IPv4.
